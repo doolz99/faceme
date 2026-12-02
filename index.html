@@ -205,8 +205,8 @@ function noise(t0, d, v, f1, f2) {
   s.connect(f).connect(gn).connect(A.sfx); s.start(t0);
 }
 const SOUND_FOR = { slam: 'boom', bounce: 'fanfare', spin: 'laser', glitch: 'laser', zoom: 'horn' };
-function introSound(kind) {
-  const t = A.ac.currentTime + 0.02;
+function introSound(kind, delay) {
+  const t = A.ac.currentTime + 0.02 + (delay || 0);
   if (kind === 'horn') [[0, 0.22], [0.3, 0.12], [0.48, 1.0]].forEach(([o, d]) => [440, 444, 221, 662].forEach((f, i) => tone('sawtooth', f, t + o, d, i === 3 ? 0.08 : 0.18)));
   if (kind === 'fanfare') { [523, 659, 784, 1047].forEach((f, i) => tone('square', f, t + i * 0.09, 0.09, 0.2)); tone('square', 1047, t + 0.36, 0.5, 0.18); tone('square', 1319, t + 0.36, 0.5, 0.12); tone('triangle', 262, t + 0.36, 0.5, 0.3); }
   if (kind === 'laser') { for (let i = 0; i < 3; i++) tone('square', 1800, t + i * 0.2, 0.17, 0.22, 110); tone('sawtooth', 90, t, 0.6, 0.15, 40); }
@@ -404,11 +404,119 @@ $('shyBtn').addEventListener('click', async () => {
   }
 });
 
+/* ---------- thumbnails (first frame = Discord preview) ---------- */
+const THUMB = 0.4;
+const THUMBS = [['title', 1], ['youtuber', 1], ['mystery', 3], ['news', 1], ['call', 1], ['wanted', 1]];
+const snap = document.createElement('canvas'), sg = snap.getContext('2d');
+function takeSnap() { snap.width = cv.width; snap.height = cv.height; sg.drawImage(cv, 0, 0); }
+function pickThumb() {
+  const pool = THUMBS.filter(([k]) => k !== S.lastThumb), tot = pool.reduce((a, [, w]) => a + w, 0);
+  let r = Math.random() * tot; for (const [k, w] of pool) { if ((r -= w) < 0) return (S.lastThumb = k); }
+  return (S.lastThumb = pool[0][0]);
+}
+function snapInto(x, y, w, h, zoom) {
+  const sw = snap.width / (zoom || 1), sh = snap.height / (zoom || 1), k = Math.max(w / sw, h / sh);
+  const cw = w / k, ch = h / k;
+  g.drawImage(snap, (snap.width - cw) / 2, (snap.height - ch) / 2, cw, ch, x, y, w, h);
+}
+function tw(text, x, y, size, fill, edge, rot) {
+  g.save(); g.translate(x, y); if (rot) g.rotate(rot);
+  g.font = Math.round(size) + 'px Anton, Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.lineWidth = Math.max(2, size * 0.18); g.strokeStyle = edge || '#000'; g.strokeText(text, 0, 0);
+  g.fillStyle = fill || '#fff'; g.fillText(text, 0, 0); g.restore();
+}
+function gloss(x, y, w, h, c1, c2, c3, c4) {
+  const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, c1); gr.addColorStop(0.5, c2); gr.addColorStop(0.51, c3); gr.addColorStop(1, c4); return gr;
+}
+function playBtn(cx, cy, r) {
+  g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fillStyle = gloss(cx, cy - r, 0, r * 2, '#ff8a8a', '#e8383d', '#cf2329', '#e0353a'); g.fill();
+  g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(cx - r * 0.35, cy - r * 0.5); g.lineTo(cx + r * 0.5, cy); g.lineTo(cx - r * 0.35, cy + r * 0.5); g.closePath(); g.fill();
+}
+function pixelAll(B) {
+  const W = cv.width, H = cv.height, d = g.getImageData(0, 0, W, H), a = d.data;
+  for (let by = 0; by < H; by += B) for (let bx = 0; bx < W; bx += B) {
+    let r = 0, gg = 0, b = 0, n = 0;
+    for (let y = by; y < Math.min(by + B, H); y++) for (let x = bx; x < Math.min(bx + B, W); x++) { const i = (y * W + x) * 4; r += a[i]; gg += a[i + 1]; b += a[i + 2]; n++; }
+    r /= n; gg /= n; b /= n;
+    for (let y = by; y < Math.min(by + B, H); y++) for (let x = bx; x < Math.min(bx + B, W); x++) { const i = (y * W + x) * 4; a[i] = r; a[i + 1] = gg; a[i + 2] = b; }
+  }
+  g.putImageData(d, 0, 0);
+}
+function drawThumb() {
+  const W = cv.width, H = cv.height, U = Math.min(W, H) / 144, k = S.thumb;
+  g.save();
+  if (k === 'title') {
+    g.fillStyle = gloss(0, 0, 0, H, '#5db4ea', '#2b86cc', '#1f74b8', '#2b86cc'); g.fillRect(0, 0, W, H);
+    g.fillStyle = '#f7941d'; g.fillRect(0, H - 5 * U, W, 5 * U);
+    const pw = W * 0.36, ph = pw * 1.18;
+    g.save(); g.translate(W * 0.72, H * 0.47); g.rotate(0.08);
+    g.fillStyle = '#fff'; g.fillRect(-pw / 2, -ph / 2, pw, ph);
+    g.save(); g.beginPath(); g.rect(-pw / 2 + 4 * U, -ph / 2 + 4 * U, pw - 8 * U, pw - 8 * U); g.clip();
+    g.translate(-pw / 2 + 4 * U, -ph / 2 + 4 * U); snapInto(0, 0, pw - 8 * U, pw - 8 * U, 1.2); g.restore(); g.restore();
+    tw('FACE', W * 0.29, H * 0.28, 30 * U); tw('ME', W * 0.29, H * 0.51, 30 * U);
+    playBtn(W * 0.29, H * 0.78, 15 * U);
+  } else if (k === 'youtuber') {
+    snapInto(0, 0, W, H, 1.3);
+    g.fillStyle = 'rgba(255,230,0,0.1)'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#ff2020'; g.lineWidth = 3 * U; g.beginPath(); g.ellipse(W * 0.38, H * 0.45, W * 0.2, H * 0.26, 0, 0, 7); g.stroke();
+    tw('FACE', W * 0.76, H * 0.24, 32 * U, '#ffe600', '#000', -0.08); tw('ME!!', W * 0.77, H * 0.49, 32 * U, '#ffe600', '#000', -0.08);
+    g.lineCap = 'round'; g.beginPath(); g.moveTo(W * 0.82, H * 0.86); g.lineTo(W * 0.6, H * 0.72);
+    g.strokeStyle = '#000'; g.lineWidth = 7 * U; g.stroke(); g.strokeStyle = '#ff2020'; g.lineWidth = 4 * U; g.stroke();
+    g.fillStyle = '#ff2020'; g.strokeStyle = '#000'; g.lineWidth = 2 * U; g.beginPath(); g.moveTo(W * 0.53, H * 0.68); g.lineTo(W * 0.62, H * 0.66); g.lineTo(W * 0.58, H * 0.77); g.closePath(); g.stroke(); g.fill();
+  } else if (k === 'mystery') {
+    snapInto(0, 0, W, H, 1.1); pixelAll(Math.round(11 * U));
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, W, H);
+    tw('TAP 2 SEE', W / 2, H * 0.3, 26 * U); tw('MY FACE', W / 2, H * 0.53, 30 * U, '#ff6fa5');
+    const pw = 52 * U, ph = 30 * U; rr(W / 2 - pw / 2, H * 0.8 - ph / 2, pw, ph, ph / 2);
+    g.fillStyle = 'rgba(0,0,0,0.6)'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
+    g.fillStyle = '#fff'; g.beginPath(); g.moveTo(W / 2 - 5 * U, H * 0.8 - 8 * U); g.lineTo(W / 2 + 8 * U, H * 0.8); g.lineTo(W / 2 - 5 * U, H * 0.8 + 8 * U); g.closePath(); g.fill();
+  } else if (k === 'news') {
+    snapInto(0, 0, W, H, 1.15);
+    const bh = 26 * U; g.fillStyle = '#d0021b'; g.fillRect(0, 0, W, bh);
+    g.fillStyle = '#fff'; g.fillRect(6 * U, 5 * U, 30 * U, bh - 10 * U);
+    g.font = Math.round(11 * U) + 'px Anton, Impact, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillStyle = '#d0021b'; g.fillText('LIVE', 21 * U, bh / 2 + 0.5);
+    tw('BREAKING', W / 2 + 18 * U, bh / 2 + 0.5, 18 * U, '#fff', '#7a0010');
+    const ly = H - 40 * U; g.fillStyle = '#fff'; g.fillRect(0, ly, W, 26 * U); g.fillStyle = '#d0021b'; g.fillRect(0, ly, 6 * U, 26 * U);
+    g.font = Math.round(20 * U) + 'px Anton, Impact, sans-serif'; g.textAlign = 'left'; g.fillStyle = '#111'; g.fillText('FACE ME', 12 * U, ly + 13 * U + 0.5);
+    g.fillStyle = '#111'; g.fillRect(0, ly + 26 * U, W, H - ly - 26 * U);
+    g.fillStyle = '#ffd400'; for (let x = 4 * U; x < W; x += 22 * U) g.fillRect(x, ly + 30 * U, 12 * U, 4 * U);
+  } else if (k === 'call') {
+    g.fillStyle = gloss(0, 0, 0, H, '#2f3a4a', '#1a2230', '#121820', '#1a2230'); g.fillRect(0, 0, W, H);
+    const r = 30 * U, cx = W / 2, cy = H * 0.36;
+    g.save(); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.clip(); snapInto(cx - r, cy - r, r * 2, r * 2, 1.4); g.restore();
+    g.beginPath(); g.arc(cx, cy, r, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 2.5 * U; g.stroke();
+    tw('FACE ME', cx, H * 0.7, 22 * U);
+    for (const [bx, col] of [[W * 0.22, '#e8262b'], [W * 0.78, '#2ecc40']]) {
+      g.beginPath(); g.arc(bx, H * 0.88, 11 * U, 0, 7); g.fillStyle = col; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke();
+      g.save(); g.translate(bx, H * 0.88); if (col === '#e8262b') g.rotate(2.36); g.fillStyle = '#fff';
+      rr(-6 * U, -2 * U, 12 * U, 4 * U, 2 * U); g.fill(); g.restore();
+    }
+  } else if (k === 'wanted') {
+    g.fillStyle = '#e8d3a2'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#7a5a2c'; g.lineWidth = 2 * U; g.strokeRect(4 * U, 4 * U, W - 8 * U, H - 8 * U);
+    g.font = Math.round(24 * U) + 'px Anton, Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#4a2f12'; g.fillText('WANTED', W / 2, H * 0.15);
+    const fw = Math.min(W * 0.5, H * 0.5), fx = W / 2 - fw / 2, fy = H * 0.27;
+    snapInto(fx, fy, fw, fw, 1.25);
+    const d = g.getImageData(fx | 0, fy | 0, fw | 0, fw | 0), a = d.data;
+    for (let i = 0; i < a.length; i += 4) { const v = a[i] * 0.3 + a[i + 1] * 0.59 + a[i + 2] * 0.11; a[i] = Math.min(255, v + 40); a[i + 1] = Math.min(255, v + 20); a[i + 2] = v * 0.8; }
+    g.putImageData(d, fx | 0, fy | 0);
+    g.strokeStyle = '#4a2f12'; g.lineWidth = 2 * U; g.strokeRect(fx, fy, fw, fw);
+    g.fillStyle = '#4a2f12'; g.font = Math.round(20 * U) + 'px Anton, Impact, sans-serif'; g.fillText('FACE ME', W / 2, fy + fw + 14 * U);
+  }
+  g.restore();
+}
+
 /* ---------- frame loop ---------- */
 function sizeCanvas(w, h) { const p = h > w, W = p ? SHORT : LONG, H = p ? LONG : SHORT; if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } }
 function draw() {
   const now = performance.now(), t = now / 1000;
   if (S.outroStart) { drawOutro((now - S.outroStart) / 1000, t); return; }
+  if (S.thumbUntil && now < S.thumbUntil) { drawThumb(); return; }
+  drawCam(now, t);
+  drawOverlay(now);
+}
+function drawCam(now, t) {
   const ready = camV.readyState >= 2 && camV.videoWidth;
   if (ready && !S.recording) sizeCanvas(camV.videoWidth, camV.videoHeight);
   const W = cv.width, H = cv.height;
@@ -420,7 +528,6 @@ function draw() {
       else { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); }
     } else g.drawImage(camV, ox, oy, vw * k, vh * k);
   } else { g.fillStyle = '#232a33'; g.fillRect(0, 0, W, H); }
-  drawOverlay(now);
 }
 setInterval(draw, Math.round(1000 / FPS));
 
@@ -525,7 +632,7 @@ async function finalize() {
   const dur = (S.stoppedAt || performance.now()) - S.recStart;
   const type = ((rec.mimeType || MIME || 'video/webm').split(';')[0]) || 'video/webm';
   if (S.canvasStream) S.canvasStream.getVideoTracks().forEach(t => { try { t.stop(); } catch (e) {} });
-  S.recorder = null; S.recording = false; S.introStart = 0; S.slotted = true; S.outroStart = 0;
+  S.recorder = null; S.recording = false; S.introStart = 0; S.thumbUntil = 0; S.slotted = true; S.outroStart = 0;
   disconnectMic(); wake(false);
   $('app').classList.remove('recording');
   setRecUI(false);
@@ -578,12 +685,15 @@ $('recBtn').addEventListener('click', async () => {
   ensureAudio(); if (A.ac.state === 'suspended') { try { await A.ac.resume(); } catch (e) {} }
   await fontReady;
   connectMic();
+  S.shyAnim = SHY_ANIMS[Math.random() * SHY_ANIMS.length | 0];
+  const t0 = performance.now();
+  drawCam(t0, t0 / 1000); takeSnap();
+  S.thumb = pickThumb(); drawThumb(); S.thumbUntil = t0 + THUMB * 1000;
   if (startRecording()) {
     const AN = ['slam', 'bounce', 'spin', 'glitch', 'zoom'];
     let a; do { a = AN[Math.random() * AN.length | 0]; } while (a === S.lastAnim);
-    S.anim = S.lastAnim = a; S.slotted = false; S.introStart = performance.now();
-    S.shyAnim = SHY_ANIMS[Math.random() * SHY_ANIMS.length | 0];
-    introSound(SOUND_FOR[a]);
+    S.anim = S.lastAnim = a; S.slotted = false; S.introStart = t0 + THUMB * 1000;
+    introSound(SOUND_FOR[a], THUMB);
     setRecUI(true);
     if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {}
   }
@@ -652,6 +762,7 @@ setShyUI();
 if (S.shy) { $('shyBtn').classList.add('loading'); loadShy().then(ok => { $('shyBtn').classList.remove('loading'); if (!ok) { S.shy = false; setShyUI(); } }); }
 resetMeter();
 startCamera();
+
 
 })();
 </script>
