@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0f1117">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Face Me">
+<meta name="description" content="Face Me — record a quick, real, face-to-face video reply for Discord instead of typing a wall of text.">
+<title>Face Me</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%235865F2'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%23fff'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23ff5a5f'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#0f1117; --panel:#171a23; --panel2:#1f2330; --line:#2a2f3e;
+  --text:#eceef4; --muted:#8d93a8; --blurple:#5865F2; --blurple-d:#4752c4;
+  --coral:#ff5a5f; --coral-d:#e8474c; --ok:#3ba55d; --warn:#faa61a;
+  --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  overflow:hidden;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+button:disabled{cursor:default}
+[hidden]{display:none!important}
+
+#app{position:fixed;inset:0;display:flex;flex-direction:column;max-width:560px;margin:0 auto;background:#000}
+.stage{position:relative;flex:1;overflow:hidden;background:#05060a}
+#view{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#05060a}
+#view.mirror{transform:scaleX(-1)}
+
+/* ---------- top ---------- */
+.top{position:absolute;top:0;left:0;right:0;padding:calc(var(--safe-t) + 10px) 12px 28px;
+  background:linear-gradient(to bottom,rgba(15,17,23,.92) 0%,rgba(15,17,23,.6) 65%,rgba(15,17,23,0) 100%);z-index:3}
+.brandrow{display:flex;align-items:center;gap:10px;height:40px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:-.02em;font-size:19px}
+.logo{width:24px;height:24px;border-radius:7px;background:var(--blurple);display:grid;place-items:center}
+.logo::after{content:"";width:9px;height:9px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 3px #fff}
+.spacer{flex:1}
+.iconbtn{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(23,26,35,.7);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:transform .15s}
+.iconbtn:active{transform:scale(.92)}
+.iconbtn svg{width:20px;height:20px}
+.recpill{display:none;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;background:rgba(255,90,95,.18);
+  border:1px solid rgba(255,90,95,.45);font-weight:700;font-size:13px;font-variant-numeric:tabular-nums}
+.recpill i{width:8px;height:8px;border-radius:50%;background:var(--coral);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.15}}
+.recording .recpill{display:flex}
+
+.settings{margin-top:10px;transition:opacity .25s,transform .25s}
+.recording .settings{opacity:0;transform:translateY(-8px);pointer-events:none}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-start;padding:7px 12px;border-radius:12px;
+  background:rgba(23,26,35,.78);border:1px solid var(--line);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);line-height:1.15;transition:.15s}
+.chip b{font-size:13px;font-weight:700}
+.chip small{font-size:11px;color:var(--muted);margin-top:2px}
+.chip[aria-checked="true"]{background:var(--blurple);border-color:var(--blurple)}
+.chip[aria-checked="true"] small{color:rgba(255,255,255,.85)}
+.row{display:flex;align-items:center;gap:10px;margin-top:9px;flex-wrap:wrap}
+.seg{display:flex;background:rgba(23,26,35,.78);border:1px solid var(--line);border-radius:11px;padding:3px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.seg button{min-width:38px;height:28px;padding:0 8px;border-radius:8px;font-size:13px;font-weight:600;color:var(--muted);transition:.15s}
+.seg button[aria-checked="true"]{background:var(--panel2);color:#fff;box-shadow:inset 0 0 0 1px rgba(88,101,242,.8)}
+.seglabel{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-right:-4px}
+.toggle{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:13px;cursor:pointer}
+.toggle input{position:absolute;opacity:0;pointer-events:none}
+.track{width:38px;height:22px;border-radius:999px;background:#3a3f50;position:relative;transition:.2s}
+.knob{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}
+.toggle input:checked + .track{background:var(--blurple)}
+.toggle input:checked + .track .knob{left:19px}
+.toggle input:focus-visible + .track{outline:2px solid #fff;outline-offset:2px}
+.toggle b{font-weight:700}
+.readout{margin-top:8px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.readout em{font-style:normal;color:#c9cde0}
+.readout .warn{color:var(--warn)}
+
+/* ---------- bottom ---------- */
+.bottom{position:absolute;left:0;right:0;bottom:0;padding:34px 16px calc(var(--safe-b) + 16px);z-index:3;
+  background:linear-gradient(to top,rgba(15,17,23,.95) 0%,rgba(15,17,23,.65) 60%,rgba(15,17,23,0) 100%)}
+.meterhead{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:#c9cde0;font-variant-numeric:tabular-nums;margin-bottom:7px}
+.meterhead b{color:#fff;font-weight:700}
+.time b{font-size:17px}
+.time small{color:var(--muted);margin-left:3px}
+.bar{position:relative;height:8px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden}
+.fill{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:var(--blurple);transition:width .3s ease,background .3s}
+.fill.hot{background:var(--warn)}
+.fill.crit{background:var(--coral)}
+.stopmark{position:absolute;top:0;bottom:0;width:2px;background:rgba(255,255,255,.55)}
+.controls{display:flex;flex-direction:column;align-items:center;margin-top:16px;gap:8px}
+.rec{width:78px;height:78px;border-radius:50%;border:4px solid #fff;display:grid;place-items:center;
+  box-shadow:0 6px 24px rgba(255,90,95,.35);transition:transform .15s,opacity .2s}
+.rec span{width:60px;height:60px;border-radius:50%;background:var(--coral);transition:all .25s cubic-bezier(.3,1.4,.6,1)}
+.rec:active{transform:scale(.93)}
+.rec:disabled{opacity:.4}
+.recording .rec span{width:30px;height:30px;border-radius:8px;background:var(--coral-d)}
+.hint{font-size:12.5px;color:var(--muted);min-height:16px}
+
+/* ---------- message card ---------- */
+.msg{position:absolute;inset:0;display:grid;place-items:center;padding:24px;z-index:4;background:rgba(15,17,23,.75)}
+.card{max-width:340px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;text-align:center}
+.card h2{margin:0 0 8px;font-size:18px}
+.card p{margin:0 0 16px;color:var(--muted);font-size:14px;line-height:1.45}
+
+/* ---------- buttons ---------- */
+.btn{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;height:50px;border-radius:14px;font-weight:700;font-size:15.5px;transition:transform .12s,background .15s}
+.btn:active{transform:scale(.98)}
+.btn svg{width:20px;height:20px}
+.btn.primary{background:var(--blurple);color:#fff}
+.btn.primary:hover{background:var(--blurple-d)}
+.btn.ghost{background:var(--panel2);border:1px solid var(--line)}
+.btn.text{height:42px;color:var(--muted);font-weight:600}
+.card .btn{height:44px}
+
+/* ---------- result sheet ---------- */
+.sheet{position:absolute;inset:0;z-index:10;background:var(--bg);display:flex;flex-direction:column;
+  padding:calc(var(--safe-t) + 8px) 16px calc(var(--safe-b) + 14px);animation:up .28s ease-out;overflow-y:auto}
+@keyframes up{from{transform:translateY(24px);opacity:0}}
+.sheethead{display:flex;align-items:center;justify-content:space-between;height:48px}
+.sheethead h2{margin:0;font-size:16px;font-weight:700}
+.sheethead .iconbtn{background:var(--panel2)}
+.player{flex:1 1 auto;min-height:180px;display:grid;place-items:center;margin:6px 0 14px}
+#out{max-width:100%;max-height:52vh;border-radius:16px;background:#000;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.stats{text-align:center;margin-bottom:16px}
+.stats .big{font-size:34px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stats .big span{font-size:18px;color:var(--muted);font-weight:700}
+.stats .sub{color:var(--muted);font-size:13px;margin-top:2px;font-variant-numeric:tabular-nums}
+.badge{display:inline-block;margin-top:9px;padding:5px 11px;border-radius:999px;font-size:12.5px;font-weight:700}
+.badge.ok{background:rgba(59,165,93,.15);color:#5fd38a;border:1px solid rgba(59,165,93,.4)}
+.badge.bad{background:rgba(255,90,95,.14);color:#ff8a8e;border:1px solid rgba(255,90,95,.4)}
+.actions{display:flex;flex-direction:column;gap:10px}
+.fine{margin:12px 0 0;text-align:center;color:var(--muted);font-size:12px;line-height:1.4}
+
+.toast{position:fixed;left:50%;bottom:calc(var(--safe-b) + 24px);transform:translate(-50%,20px);opacity:0;z-index:50;
+  background:#262a38;border:1px solid var(--line);padding:10px 16px;border-radius:12px;font-size:13.5px;transition:.25s;pointer-events:none;max-width:88vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.offscreen{position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
+
+@media (min-width:600px){ #app{border-left:1px solid var(--line);border-right:1px solid var(--line)} }
+@media (prefers-reduced-motion:reduce){ *{animation:none!important;transition:none!important} }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="stage" id="stage">
+    <video id="view" class="mirror" autoplay playsinline muted></video>
+
+    <header class="top">
+      <div class="brandrow">
+        <div class="brand"><span class="logo" aria-hidden="true"></span><span>face me</span></div>
+        <div class="recpill" id="recPill" aria-live="polite"><i></i><span id="recElapsed">0:00</span></div>
+        <div class="spacer"></div>
+        <button class="iconbtn" id="flipBtn" aria-label="Flip camera" title="Flip camera">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5.2-2"/><path d="M15 13a3 3 0 0 1-5.2 2"/><path d="M14.5 9.5v1.7h-1.7"/><path d="M9.5 16.5v-1.7h1.7"/></svg>
+        </button>
+      </div>
+      <div class="settings" id="settings">
+        <div class="chips" id="presetChips" role="radiogroup" aria-label="Size target"></div>
+        <div class="row">
+          <span class="seglabel">Max</span>
+          <div class="seg" id="minSeg" role="radiogroup" aria-label="Max minutes"></div>
+          <label class="toggle">
+            <input type="checkbox" id="wmToggle" checked>
+            <span class="track"><span class="knob"></span></span>
+            <span>Watermark: <b id="wmState">ON</b></span>
+          </label>
+        </div>
+        <div class="readout" id="readout"></div>
+      </div>
+    </header>
+
+    <div class="msg" id="msg" hidden>
+      <div class="card">
+        <h2 id="msgTitle">Camera needed</h2>
+        <p id="msgText"></p>
+        <button class="btn primary" id="msgRetry">Try again</button>
+      </div>
+    </div>
+
+    <footer class="bottom">
+      <div class="meter">
+        <div class="meterhead">
+          <span><b id="mbUsed">0.0</b> MB / <span id="mbCap">10.0</span> MB</span>
+          <span class="time"><b id="timeLeft">3:00</b><small id="timeLabel">max</small></span>
+        </div>
+        <div class="bar" role="progressbar" aria-label="File size used" aria-valuemin="0" aria-valuemax="100" id="bar">
+          <div class="fill" id="fill"></div>
+          <div class="stopmark" id="stopMark"></div>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="rec" id="recBtn" aria-label="Start recording" disabled><span></span></button>
+        <div class="hint" id="hint">Starting camera…</div>
+      </div>
+    </footer>
+  </div>
+
+  <section class="sheet" id="sheet" hidden aria-label="Your video reply">
+    <div class="sheethead">
+      <button class="iconbtn" id="backBtn" aria-label="Discard and go back">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <h2>Your reply</h2>
+      <span style="width:40px"></span>
+    </div>
+    <div class="player"><video id="out" controls playsinline></video></div>
+    <div class="stats">
+      <div class="big"><b id="outSize">0.00</b><span> MB</span></div>
+      <div class="sub" id="outSub"></div>
+      <div class="badge ok" id="outBadge"></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="shareBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg>
+        Share to Discord
+      </button>
+      <button class="btn ghost" id="dlBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 20h16"/></svg>
+        Download Video
+      </button>
+      <button class="btn text" id="againBtn">Record again</button>
+    </div>
+    <p class="fine" id="fine">Pick Discord in the share sheet, choose the chat, send. Done — no wall of text.</p>
+  </section>
+</div>
+
+<canvas id="canvas" class="offscreen" aria-hidden="true"></canvas>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ================= constants ================= */
+const MB = 1000000;              // decimal MB — slightly more conservative than MiB caps
+const AUDIO_BPS = 14000;         // 14 kbps mono voice
+const SAFETY = 0.10;             // 10% headroom in the bitrate plan
+const STOP_MARGIN = 0.3 * MB;    // hard stop 0.3 MB before the cap
+const FPS = 15;
+const MIN_VIDEO_BPS = 40000;
+const MAX_VIDEO_BPS = 1200000;   // more than this is wasted at ≤480px / 15 fps
+const PRESETS = [
+  { id: 'free',  title: 'Discord Free',  sub: '10 MB',          mb: 10 },
+  { id: 'twenty',title: '20 Min / 20 MB',sub: 'long talks',     mb: 20, minutes: 20 },
+  { id: 'nitro', title: 'Discord Nitro', sub: '50 MB',          mb: 50 },
+];
+const MINUTES = [1, 3, 5, 10, 20];
+
+/* ================= dom ================= */
+const $ = id => document.getElementById(id);
+const app = $('app'), view = $('view'), canvas = $('canvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+const ui = {
+  chips: $('presetChips'), seg: $('minSeg'), wm: $('wmToggle'), wmState: $('wmState'),
+  readout: $('readout'), flip: $('flipBtn'), rec: $('recBtn'), hint: $('hint'),
+  used: $('mbUsed'), cap: $('mbCap'), timeLeft: $('timeLeft'), timeLabel: $('timeLabel'),
+  fill: $('fill'), stopMark: $('stopMark'), bar: $('bar'), recElapsed: $('recElapsed'),
+  msg: $('msg'), msgTitle: $('msgTitle'), msgText: $('msgText'), msgRetry: $('msgRetry'),
+  sheet: $('sheet'), out: $('out'), outSize: $('outSize'), outSub: $('outSub'), outBadge: $('outBadge'),
+  share: $('shareBtn'), dl: $('dlBtn'), again: $('againBtn'), back: $('backBtn'), fine: $('fine'),
+  toast: $('toast'),
+};
+
+/* ================= state ================= */
+const S = {
+  capMB: 10, minutes: 3, watermark: true, facing: 'user',
+  videoTrack: null, audioTrack: null, mime: null,
+  recorder: null, canvasStream: null, chunks: [], bytes: 0,
+  startedAt: 0, plan: null, drawTimer: 0, tickTimer: 0, stopReason: '',
+  result: null, wakeLock: null, busy: false,
+};
+
+const store = {
+  load() {
+    try {
+      const d = JSON.parse(localStorage.getItem('faceme.settings') || '{}');
+      if (PRESETS.some(p => p.mb === d.capMB)) S.capMB = d.capMB;
+      if (MINUTES.includes(d.minutes)) S.minutes = d.minutes;
+      if (typeof d.watermark === 'boolean') S.watermark = d.watermark;
+    } catch (e) {}
+  },
+  save() {
+    try { localStorage.setItem('faceme.settings', JSON.stringify({ capMB: S.capMB, minutes: S.minutes, watermark: S.watermark })); } catch (e) {}
+  }
+};
+
+/* ================= helpers ================= */
+const fmtTime = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return m + ':' + String(s % 60).padStart(2, '0'); };
+const fmtMB = (b, d = 1) => (b / MB).toFixed(d);
+const even = n => Math.max(2, Math.round(n / 2) * 2);
+let toastT;
+function toast(text, ms = 2600) {
+  ui.toast.textContent = text; ui.toast.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => ui.toast.classList.remove('show'), ms);
+}
+const isApple = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+  (/Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Android|Edg|OPR/.test(navigator.userAgent)) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+/* ================= bitrate engine ================= */
+function computePlan(capMB, minutes) {
+  const seconds = minutes * 60;
+  const capBytes = capMB * MB;
+  const totalBps = (capBytes * (1 - SAFETY) * 8) / seconds;      // whole-file budget
+  const muxBps = Math.max(1500, totalBps * 0.02);                  // container overhead estimate
+  const raw = Math.floor(totalBps - AUDIO_BPS - muxBps);
+  const videoBps = Math.max(MIN_VIDEO_BPS, Math.min(MAX_VIDEO_BPS, raw));
+  const longSide = videoBps < 220000 ? 320 : 480;                  // low bitrate → smaller frame, less blocky
+  return { seconds, capBytes, stopAt: capBytes - STOP_MARGIN, videoBps, audioBps: AUDIO_BPS, longSide, starved: raw < MIN_VIDEO_BPS };
+}
+
+/* ================= MIME selection ================= */
+function pickMime() {
+  if (!window.MediaRecorder) return null;
+  const webm = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  const mp4 = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4'];
+  // Apple devices: MP4 first (Discord on iOS can't play WebM inline). Everyone else: WebM first.
+  const list = isApple ? mp4.concat(webm) : webm.concat(mp4);
+  for (const t of list) { try { if (MediaRecorder.isTypeSupported(t)) return t; } catch (e) {} }
+  return ''; // let the browser decide
+}
+const baseType = t => (t || '').split(';')[0].trim() || 'video/webm';
+const extFor = t => /mp4/.test(t) ? 'mp4' : 'webm';
+
+/* ================= camera ================= */
+const audioConstraints = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+const videoConstraints = facing => ({
+  facingMode: { ideal: facing }, width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: FPS, max: 30 }
+});
+
+async function startCamera() {
+  showMsg(null);
+  ui.rec.disabled = true; ui.hint.textContent = 'Starting camera…';
+  if (!window.isSecureContext) return showMsg('HTTPS needed', 'Browsers only allow the camera on secure pages. Open Face Me over https:// (or localhost).', false);
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return showMsg('Camera not available', 'This browser can’t access a camera. Try Chrome on Android or Safari on iPhone.', false);
+  if (S.mime === null) return showMsg('Recording not supported', 'This browser can’t record video. Try Chrome on Android, or Safari on iOS 14.5+.', false);
+
+  stopTracks();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(S.facing), audio: audioConstraints });
+  } catch (err) {
+    if (err && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError' || err.name === 'NotReadableError')) {
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); }
+      catch (e2) {
+        try { stream = await navigator.mediaDevices.getUserMedia({ video: true }); toast('No microphone found — recording without voice'); }
+        catch (e3) { return cameraError(e3); }
+      }
+    } else return cameraError(err);
+  }
+  S.videoTrack = stream.getVideoTracks()[0] || null;
+  S.audioTrack = stream.getAudioTracks()[0] || null;
+  await attachView();
+  ui.rec.disabled = false; ui.hint.textContent = 'Tap to talk';
+  checkCameraCount();
+}
+
+function cameraError(err) {
+  const n = err && err.name;
+  if (n === 'NotAllowedError' || n === 'SecurityError')
+    showMsg('Camera & mic blocked', 'Face Me needs your camera and microphone. Allow access in your browser’s site settings, then tap Try again.');
+  else if (n === 'NotFoundError')
+    showMsg('No camera found', 'Plug in or enable a camera, then tap Try again.');
+  else if (n === 'NotReadableError')
+    showMsg('Camera is busy', 'Another app is using the camera. Close it, then tap Try again.');
+  else showMsg('Couldn’t start camera', (err && err.message) || 'Something went wrong.');
+}
+
+async function attachView() {
+  view.srcObject = S.videoTrack ? new MediaStream([S.videoTrack]) : null; // video only → no echo
+  view.classList.toggle('mirror', S.facing === 'user');
+  try { await view.play(); } catch (e) {}
+  if (!view.videoWidth) await new Promise(r => { const t = setTimeout(r, 1500); view.addEventListener('loadedmetadata', () => { clearTimeout(t); r(); }, { once: true }); });
+}
+
+function stopTracks() {
+  [S.videoTrack, S.audioTrack].forEach(t => { try { t && t.stop(); } catch (e) {} });
+  S.videoTrack = S.audioTrack = null;
+}
+
+async function checkCameraCount() {
+  try {
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    const cams = devs.filter(d => d.kind === 'videoinput').length;
+    ui.flip.hidden = cams < 2;
+  } catch (e) {}
+}
+
+async function flipCamera() {
+  if (S.busy || !navigator.mediaDevices) return;
+  S.busy = true; ui.flip.disabled = true;
+  const next = S.facing === 'user' ? 'environment' : 'user';
+  const old = S.videoTrack;
+  try {
+    if (old) old.stop();                 // iOS can't open two cameras at once
+    const s = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(next) });
+    S.videoTrack = s.getVideoTracks()[0];
+    S.facing = next;
+  } catch (e) {
+    toast('Couldn’t switch camera');
+    try { const s = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(S.facing) }); S.videoTrack = s.getVideoTracks()[0]; } catch (e2) {}
+  }
+  await attachView();                    // canvas keeps drawing from #view, so a recording continues across the flip
+  S.busy = false; ui.flip.disabled = false;
+}
+
+/* ================= canvas burn-in ================= */
+function pathRoundRect(c, x, y, w, h, r) {
+  r = Math.min(r, h / 2, w / 2);
+  c.beginPath();
+  c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+}
+
+function drawWatermark(c, w, h) {
+  const s = Math.max(w, h) / 480;
+  const fs = Math.max(10, Math.round(13 * s));
+  c.font = `700 ${fs}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
+  const text = 'face me';
+  const tw = c.measureText(text).width;
+  const dot = 3.5 * s, padX = 9 * s, gap = 6 * s, ph = fs + 10 * s;
+  const pw = padX * 2 + dot * 2 + gap + tw;
+  const m = 10 * s, x = w - pw - m, y = h - ph - m;
+  c.save();
+  pathRoundRect(c, x, y, pw, ph, ph / 2);
+  c.fillStyle = 'rgba(15,17,23,0.55)'; c.fill();
+  c.lineWidth = Math.max(1, s); c.strokeStyle = 'rgba(255,255,255,0.18)'; c.stroke();
+  c.beginPath(); c.arc(x + padX + dot, y + ph / 2, dot, 0, Math.PI * 2); c.fillStyle = 'rgba(255,90,95,0.95)'; c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.88)'; c.textBaseline = 'middle';
+  c.fillText(text, x + padX + dot * 2 + gap, y + ph / 2 + 0.5 * s);
+  c.restore();
+}
+
+function drawFrame() {
+  const vw = view.videoWidth, vh = view.videoHeight;
+  if (!vw || !vh || view.readyState < 2) return;    // keep last frame during a camera flip
+  const cw = canvas.width, ch = canvas.height;
+  const sc = Math.max(cw / vw, ch / vh), dw = vw * sc, dh = vh * sc;
+  ctx.drawImage(view, (cw - dw) / 2, (ch - dh) / 2, dw, dh);   // un-mirrored: text reads correctly
+  if (S.watermark) drawWatermark(ctx, cw, ch);
+}
+
+/* ================= recording ================= */
+function startRecording() {
+  if (S.recorder || !S.videoTrack) return;
+  const plan = S.plan = computePlan(S.capMB, S.minutes);
+
+  const vw = view.videoWidth || 480, vh = view.videoHeight || 360;
+  const k = plan.longSide / Math.max(vw, vh);
+  canvas.width = even(vw * k); canvas.height = even(vh * k);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawFrame();
+  // setInterval (not rAF) so frames keep coming even if the screen briefly loses focus
+  S.drawTimer = setInterval(drawFrame, Math.round(1000 / FPS));
+
+  S.canvasStream = canvas.captureStream(FPS);
+  const tracks = S.canvasStream.getVideoTracks().slice();
+  if (S.audioTrack && S.audioTrack.readyState === 'live') tracks.push(S.audioTrack);
+  const mixed = new MediaStream(tracks);
+
+  const opts = { videoBitsPerSecond: plan.videoBps, audioBitsPerSecond: plan.audioBps };
+  if (S.mime) opts.mimeType = S.mime;
+  let rec;
+  try { rec = new MediaRecorder(mixed, opts); }
+  catch (e) {
+    try { delete opts.mimeType; rec = new MediaRecorder(mixed, opts); }
+    catch (e2) { try { rec = new MediaRecorder(mixed); } catch (e3) { cleanupRecording(); return toast('Recorder failed to start'); } }
+  }
+
+  S.recorder = rec; S.chunks = []; S.bytes = 0; S.stopReason = '';
+  rec.ondataavailable = e => {
+    if (!e.data || !e.data.size) return;
+    S.chunks.push(e.data); S.bytes += e.data.size;
+    updateMeter();
+    if (S.bytes >= plan.stopAt && rec.state === 'recording') stopRecording('size');
+  };
+  rec.onstop = finalize;
+  rec.onerror = ev => { toast('Recording error: ' + ((ev.error && ev.error.name) || 'unknown')); stopRecording('error'); };
+
+  try { rec.start(1000); }
+  catch (e) { cleanupRecording(); return toast('Recorder failed to start'); }
+
+  S.startedAt = performance.now();
+  S.tickTimer = setInterval(tick, 200);
+  app.classList.add('recording');
+  ui.rec.setAttribute('aria-label', 'Stop recording');
+  ui.hint.textContent = 'Tap to stop';
+  ui.wm.disabled = true;
+  requestWakeLock();
+  if (navigator.vibrate) try { navigator.vibrate(30); } catch (e) {}
+  tick();
+}
+
+function tick() {
+  if (!S.recorder) return;
+  const el = (performance.now() - S.startedAt) / 1000;
+  const left = S.plan.seconds - el;
+  ui.recElapsed.textContent = fmtTime(el);
+  ui.timeLeft.textContent = fmtTime(left);
+  ui.timeLabel.textContent = 'left';
+  if (left <= 0 && S.recorder.state === 'recording') stopRecording('time');
+}
+
+function stopRecording(reason) {
+  const rec = S.recorder;
+  if (!rec || rec.state === 'inactive') return;
+  S.stopReason = reason || 'user';
+  S.stoppedAt = performance.now();
+  try { rec.requestData && rec.state === 'recording' && rec.requestData(); } catch (e) {}
+  try { rec.stop(); } catch (e) { finalize(); }
+  clearInterval(S.tickTimer);
+  ui.hint.textContent = 'Finishing…';
+  ui.rec.disabled = true;
+}
+
+function cleanupRecording() {
+  clearInterval(S.drawTimer); clearInterval(S.tickTimer);
+  if (S.canvasStream) S.canvasStream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
+  S.canvasStream = null; S.recorder = null;
+  app.classList.remove('recording');
+  ui.rec.setAttribute('aria-label', 'Start recording');
+  ui.rec.disabled = !S.videoTrack;
+  ui.hint.textContent = 'Tap to talk';
+  ui.wm.disabled = false;
+  releaseWakeLock();
+}
+
+async function finalize() {
+  const rec = S.recorder;
+  if (!rec) return;
+  const durationMs = (S.stoppedAt || performance.now()) - S.startedAt;
+  const type = baseType(rec.mimeType || S.mime);
+  cleanupRecording();
+  if (!S.chunks.length) { resetMeter(); return toast('Nothing was recorded — try again'); }
+
+  let blob = new Blob(S.chunks, { type });
+  S.chunks = [];
+  if (type === 'video/webm') {
+    try { blob = await fixWebmDuration(blob, durationMs); } catch (e) {}
+  }
+  showResult(blob, durationMs, type);
+  if (S.stopReason === 'size') toast('Stopped just under your ' + S.capMB + ' MB limit');
+  else if (S.stopReason === 'time') toast('Reached your ' + S.minutes + ' min max');
+}
+
+/* Chrome's MediaRecorder WebM has no Duration → players (and Discord) show no length / can't seek.
+   Insert a Duration element into Segment > Info. Segment size is "unknown" in live WebM, so only Info is resized. */
+async function fixWebmDuration(blob, durationMs) {
+  const headLen = Math.min(blob.size, 128 * 1024);
+  const buf = new Uint8Array(await blob.slice(0, headLen).arrayBuffer());
+  const vlen = b => { for (let i = 0; i < 8; i++) if (b & (0x80 >> i)) return i + 1; return 0; };
+  const readSize = p => {
+    const l = vlen(buf[p]); if (!l || p + l > buf.length) return null;
+    let v = buf[p] & (0xff >> l), allOnes = v === (0xff >> l);
+    for (let i = 1; i < l; i++) { v = v * 256 + buf[p + i]; if (buf[p + i] !== 0xff) allOnes = false; }
+    return { len: l, value: v, unknown: allOnes };
+  };
+  const readId = p => {
+    const l = vlen(buf[p]); if (!l || l > 4 || p + l > buf.length) return null;
+    let v = 0; for (let i = 0; i < l; i++) v = v * 256 + buf[p + i];
+    return { len: l, value: v };
+  };
+  let info = -1;
+  for (let p = 0; p < buf.length - 4; p++) {
+    if (buf[p] === 0x15 && buf[p + 1] === 0x49 && buf[p + 2] === 0xA9 && buf[p + 3] === 0x66) { info = p; break; }
+  }
+  if (info < 0) return blob;
+  const sz = readSize(info + 4); if (!sz || sz.unknown) return blob;
+  const dataStart = info + 4 + sz.len, dataEnd = dataStart + sz.value;
+  if (dataEnd > buf.length) return blob;
+
+  let p = dataStart, scale = 1000000, durAt = -1, durLen = 0;
+  while (p < dataEnd) {
+    const id = readId(p); if (!id) return blob;
+    const s = readSize(p + id.len); if (!s || s.unknown) return blob;
+    const ds = p + id.len + s.len;
+    if (id.value === 0x2AD7B1) { let v = 0; for (let i = 0; i < s.value; i++) v = v * 256 + buf[ds + i]; if (v) scale = v; }
+    if (id.value === 0x4489) { durAt = ds; durLen = s.value; }
+    p = ds + s.value;
+  }
+  const dur = durationMs * 1e6 / scale;
+
+  if (durAt >= 0) {               // Duration exists: overwrite in place
+    const patch = buf.slice(info, dataEnd), dv = new DataView(patch.buffer), off = durAt - info;
+    if (durLen === 8) dv.setFloat64(off, dur); else if (durLen === 4) dv.setFloat32(off, dur); else return blob;
+    return new Blob([blob.slice(0, info), patch, blob.slice(dataEnd)], { type: blob.type });
+  }
+  const durEl = new Uint8Array(11);
+  durEl.set([0x44, 0x89, 0x88]); new DataView(durEl.buffer).setFloat64(3, dur);
+  const newSize = sz.value + durEl.length;
+  const head = new Uint8Array(12);
+  head.set([0x15, 0x49, 0xA9, 0x66, 0x01]);          // Info ID + 8-byte size vint
+  let n = newSize; for (let i = 11; i >= 5; i--) { head[i] = n & 0xff; n = Math.floor(n / 256); }
+  return new Blob([blob.slice(0, info), head, buf.slice(dataStart, dataEnd), durEl, blob.slice(dataEnd)], { type: blob.type });
+}
+
+/* ================= wake lock ================= */
+async function requestWakeLock() {
+  try { if ('wakeLock' in navigator) S.wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+function releaseWakeLock() { try { S.wakeLock && S.wakeLock.release(); } catch (e) {} S.wakeLock = null; }
+
+/* ================= meter & settings UI ================= */
+function updateMeter() {
+  const plan = S.plan || computePlan(S.capMB, S.minutes);
+  const pct = Math.min(100, (S.bytes / plan.capBytes) * 100);
+  ui.used.textContent = fmtMB(S.bytes);
+  ui.cap.textContent = S.capMB.toFixed(1);
+  ui.fill.style.width = pct + '%';
+  ui.fill.classList.toggle('hot', pct >= 75 && pct < 92);
+  ui.fill.classList.toggle('crit', pct >= 92);
+  ui.bar.setAttribute('aria-valuenow', Math.round(pct));
+}
+
+function resetMeter() {
+  S.bytes = 0; S.plan = null;
+  const plan = computePlan(S.capMB, S.minutes);
+  ui.stopMark.style.left = (plan.stopAt / plan.capBytes * 100) + '%';
+  ui.timeLeft.textContent = fmtTime(plan.seconds);
+  ui.timeLabel.textContent = 'max';
+  updateMeter();
+}
+
+function renderSettings() {
+  ui.chips.innerHTML = '';
+  for (const p of PRESETS) {
+    const b = document.createElement('button');
+    b.className = 'chip'; b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(S.capMB === p.mb));
+    b.innerHTML = `<b>${p.title}</b><small>${p.sub}</small>`;
+    b.onclick = () => { S.capMB = p.mb; if (p.minutes) S.minutes = p.minutes; store.save(); renderSettings(); };
+    ui.chips.appendChild(b);
+  }
+  ui.seg.innerHTML = '';
+  for (const m of MINUTES) {
+    const b = document.createElement('button');
+    b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(S.minutes === m));
+    b.textContent = m + 'm';
+    b.onclick = () => { S.minutes = m; store.save(); renderSettings(); };
+    ui.seg.appendChild(b);
+  }
+  ui.wm.checked = S.watermark;
+  ui.wmState.textContent = S.watermark ? 'ON' : 'OFF';
+
+  const plan = computePlan(S.capMB, S.minutes);
+  const short = Math.round(plan.longSide * 3 / 4);
+  const fmt = S.mime ? extFor(S.mime).toUpperCase() : '—';
+  ui.readout.innerHTML =
+    `<em>${Math.round(plan.videoBps / 1000)} kbps</em> video · <em>14 kbps</em> mono voice · <em>${plan.longSide}×${short}</em> @ ${FPS}fps · ${fmt}` +
+    (plan.starved ? ` · <span class="warn">tight budget — auto-stop may end early</span>` : '');
+  resetMeter();
+}
+
+/* ================= result ================= */
+function showResult(blob, durationMs, type) {
+  if (S.result && S.result.url) URL.revokeObjectURL(S.result.url);
+  const ext = extFor(type);
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  const name = `face-me-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`;
+  const url = URL.createObjectURL(blob);
+  S.result = { blob, url, name, type };
+
+  ui.out.src = url;
+  ui.outSize.textContent = (blob.size / MB).toFixed(2);
+  ui.outSub.textContent = `of ${S.capMB} MB · ${fmtTime(durationMs / 1000)} · ${ext.toUpperCase()} · ${blob.size.toLocaleString()} bytes`;
+  const fits = blob.size <= S.capMB * MB;
+  const label = S.capMB === 10 ? 'Discord Free' : S.capMB === 50 ? 'Discord Nitro' : S.capMB + ' MB';
+  ui.outBadge.className = 'badge ' + (fits ? 'ok' : 'bad');
+  ui.outBadge.textContent = fits ? `✓ Fits ${label}` : `Over ${S.capMB} MB — try a shorter max`;
+
+  const canShareFiles = !!(navigator.canShare && (() => { try { return navigator.canShare({ files: [new File([blob], name, { type })] }); } catch (e) { return false; } })());
+  ui.share.hidden = !canShareFiles;
+  ui.dl.className = 'btn ' + (canShareFiles ? 'ghost' : 'primary');
+  ui.fine.textContent = canShareFiles
+    ? 'Pick Discord in the share sheet, choose the chat, send. Done — no wall of text.'
+    : 'Download it, then drag the file into your Discord chat.';
+  ui.sheet.hidden = false;
+  view.pause();
+}
+
+function closeResult() {
+  ui.sheet.hidden = true;
+  try { ui.out.pause(); } catch (e) {}
+  ui.out.removeAttribute('src'); ui.out.load();
+  if (S.result) { URL.revokeObjectURL(S.result.url); S.result = null; }
+  resetMeter();
+  view.play().catch(() => {});
+  if (!S.videoTrack || S.videoTrack.readyState !== 'live') startCamera();
+}
+
+function shareLink() {
+  return /^https?:$/.test(location.protocol) ? location.origin + location.pathname : '';
+}
+
+async function shareVideo() {
+  const r = S.result; if (!r) return;
+  const file = new File([r.blob], r.name, { type: r.type });
+  const link = shareLink();
+  const data = { files: [file], text: link ? `Face me → ${link}` : 'Face me' };
+  try {
+    await navigator.share(data);
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    try { await navigator.share({ files: [file] }); }       // some targets reject text + files together
+    catch (e2) { if (!e2 || e2.name !== 'AbortError') { toast('Sharing failed — downloading instead'); downloadVideo(); } }
+  }
+}
+
+function downloadVideo() {
+  const r = S.result; if (!r) return;
+  const a = document.createElement('a');
+  a.href = r.url; a.download = r.name; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('Saved ' + r.name);
+}
+
+/* ================= messages ================= */
+function showMsg(title, text, retry = true) {
+  if (!title) { ui.msg.hidden = true; return; }
+  ui.msgTitle.textContent = title; ui.msgText.textContent = text;
+  ui.msgRetry.hidden = !retry; ui.msg.hidden = false;
+  ui.rec.disabled = true; ui.hint.textContent = '';
+}
+
+/* ================= PWA (inline manifest + generated icons) ================= */
+function setupPWA() {
+  try {
+    const icon = size => {
+      const c = document.createElement('canvas'); c.width = c.height = size;
+      const g = c.getContext('2d');
+      g.fillStyle = '#5865F2'; g.fillRect(0, 0, size, size);
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(size / 2, size / 2, size * 0.27, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#ff5a5f'; g.beginPath(); g.arc(size / 2, size / 2, size * 0.14, 0, Math.PI * 2); g.fill();
+      return c.toDataURL('image/png');
+    };
+    const i192 = icon(192), i512 = icon(512);
+    const start = location.href.split('#')[0].split('?')[0];
+    const manifest = {
+      name: 'Face Me', short_name: 'Face Me',
+      description: 'Record quick face-to-face video replies for Discord.',
+      start_url: start, scope: start.replace(/[^/]*$/, ''), id: start,
+      display: 'standalone', orientation: 'portrait',
+      background_color: '#0f1117', theme_color: '#0f1117',
+      icons: [
+        { src: i192, sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: i512, sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: i512, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+    };
+    const link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(manifest));
+    document.head.appendChild(link);
+    const apple = document.createElement('link');
+    apple.rel = 'apple-touch-icon'; apple.href = i192;
+    document.head.appendChild(apple);
+  } catch (e) {}
+}
+
+/* ================= wire up ================= */
+ui.rec.addEventListener('click', () => { S.recorder ? stopRecording('user') : startRecording(); });
+ui.flip.addEventListener('click', flipCamera);
+ui.wm.addEventListener('change', () => { S.watermark = ui.wm.checked; store.save(); renderSettings(); });
+ui.msgRetry.addEventListener('click', startCamera);
+ui.share.addEventListener('click', shareVideo);
+ui.dl.addEventListener('click', downloadVideo);
+ui.again.addEventListener('click', closeResult);
+ui.back.addEventListener('click', closeResult);
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && ui.sheet.hidden && !ui.rec.disabled && e.target === document.body) { e.preventDefault(); ui.rec.click(); }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (S.recorder) requestWakeLock();
+    if (ui.sheet.hidden && (!S.videoTrack || S.videoTrack.readyState !== 'live') && !S.recorder) startCamera();
+  }
+});
+
+store.load();
+S.mime = pickMime();
+renderSettings();
+setupPWA();
+startCamera();
+})();
+</script>
+</body>
+</html>
