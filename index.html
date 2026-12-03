@@ -1383,7 +1383,16 @@ function swearsFrom(st, words) {
 /* ---------- censor bar: black bar over the mouth while a bleep plays ---------- */
 let MOUTH = null;   // smoothed mouth position between frames
 function resetMouth() { MOUTH = null; }
-function drawMouthBar(x, src) {
+// label printed on the bar, by kind of word
+function swearLabel(w) {
+  w = (w || '').toLowerCase().replace(/[^a-z*]/g, '');
+  if (/nigg/.test(w)) return 'RACIST';
+  if (/^fag|fagg/.test(w)) return 'HOMOPHOBIC';
+  if (/retard/.test(w)) return 'ABLEIST';
+  if (/cunt|cock|dick|tits|twat|wank|slut|whore|prick|^c\*+t/.test(w)) return 'VULGAR';
+  return 'INAPPROPRIATE';
+}
+function drawMouthBar(x, src, label) {
   const W = src.width, H = src.height; let f = null;
   if (S.det) {
     try {
@@ -1400,7 +1409,13 @@ function drawMouthBar(x, src) {
   if (f) MOUTH = MOUTH ? { x: lerp(MOUTH.x, f.x, .6), y: lerp(MOUTH.y, f.y, .6), ang: lerp(MOUTH.ang, f.ang, .6), dd: lerp(MOUTH.dd, f.dd, .6) } : f;
   const p = MOUTH || { x: W / 2, y: H * 0.6, ang: 0, dd: W * 0.17 };
   x.save(); x.translate(p.x, p.y); x.rotate(p.ang); x.fillStyle = '#000';
-  x.fillRect(-p.dd * 1.05, -p.dd * 0.32, p.dd * 2.1, p.dd * 0.64); x.restore();
+  x.fillRect(-p.dd * 1.05, -p.dd * 0.32, p.dd * 2.1, p.dd * 0.64);
+  if (label) {
+    let fs = p.dd * 0.42; x.font = Math.round(fs) + 'px Anton, Impact, sans-serif';
+    const tw = x.measureText(label).width, maxW = p.dd * 1.9; if (tw > maxW) { fs *= maxW / tw; x.font = Math.round(fs) + 'px Anton, Impact, sans-serif'; }
+    x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(label, 0, fs * 0.06);
+  }
+  x.restore();
 }
 async function censorVideo(st, bleeps) {
   const on = (bleeps || []).filter(b => b.on);
@@ -1408,7 +1423,7 @@ async function censorVideo(st, bleeps) {
   const key = on.map(b => b.at).join(',');
   st.censCache = st.censCache || {}; if (st.censCache[key]) return st.censCache[key];
   try { await loadShy(); } catch (e) {}
-  const V0 = st.v[0][0].timestamp, hit = ts => { const r = (ts - V0) / 1e6; return on.some(b => r >= b.s - 0.05 && r <= b.e + 0.05); };
+  const V0 = st.v[0][0].timestamp, hit = ts => { const r = (ts - V0) / 1e6; return on.find(b => r >= b.s - 0.05 && r <= b.e + 0.05) || null; };
   const gops = []; let cur = null;
   st.v.forEach(([ch], i) => { if (!cur || ch.type === 'key') { cur = { a: i, b: i }; gops.push(cur); } else cur.b = i; });
   const out = st.v.slice(), cc = document.createElement('canvas'); cc.width = st.W; cc.height = st.H;
@@ -1421,7 +1436,7 @@ async function censorVideo(st, bleeps) {
     enc.configure({ codec: 'vp8', width: st.W, height: st.H, bitrate: 160000, bitrateMode: 'constant', framerate: FPS });
     const dec = new VideoDecoder({ output: fr => {
       try { cx.drawImage(fr, 0, 0, st.W, st.H); const ts = fr.timestamp, du = fr.duration || Math.round(1e6 / FPS); fr.close();
-        if (hit(ts)) drawMouthBar(cx, cc);
+        const hb = hit(ts); if (hb) drawMouthBar(cx, cc, swearLabel(hb.word));
         const vf = new VideoFrame(cc, { timestamp: ts, duration: du }); enc.encode(vf, { keyFrame: first }); first = false; vf.close(); }
       catch (e) { err = e; try { fr.close(); } catch (e2) {} }
     }, error: e => { err = e; } });
@@ -1533,7 +1548,7 @@ async function buildGif(st, words) {
     const f = frames[i - 6];
     if (!f) { x.fillStyle = '#111'; x.fillRect(0, 0, W, H); wordOn(x, 'WATCH THE VIDEO', W / 2, H * 0.42, W * 0.1); wordOn(x, 'FOR THE REST 👇', W / 2, H * 0.6, W * 0.1); drawStrip(x, W, H, i); return; }
     const bmp = await createImageBitmap(f.b); x.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close();
-    if ((st.gifBleeps || []).some(b => b.on && f.t >= b.s - 0.12 && f.t <= b.e + 0.12)) drawMouthBar(x, c);
+    const gb = (st.gifBleeps || []).find(b => b.on && f.t >= b.s - 0.12 && f.t <= b.e + 0.12); if (gb) drawMouthBar(x, c, swearLabel(gb.word));
     drawSubs(x, W, H, L, f.t + 0.5 / GIF_FPS); drawStrip(x, W, H, i);
   };
   const total = 6 + frames.length + (G.truncated ? 1 : 0);
