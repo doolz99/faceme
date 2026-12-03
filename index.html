@@ -90,7 +90,10 @@ button:disabled{cursor:default;opacity:.55}
 .size.over{color:#a12a2a}
 .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 #resRow{grid-template-columns:repeat(4,minmax(0,1fr))}
-.gbtn.ig{background:linear-gradient(45deg,#f9a33a,#e1306c 45%,#a033ff);border-color:#8a2be2}
+.gbtn.ig{background:linear-gradient(45deg,#b98a4a,#a8486a 45%,#6e4a96);border-color:#5a3a70}
+.gbtn.dc{background:linear-gradient(#8a93d8,#5a63b8 50%,#4c549f 51%,#5a62b0);border-color:#383f80}
+.gbtn.dc,.gbtn.ig{position:relative;overflow:hidden}
+.gbtn.dc:after,.gbtn.ig:after{content:'';position:absolute;inset:0;border-radius:inherit;background:radial-gradient(circle at 20% 30%,rgba(60,35,10,.35),transparent 40%),radial-gradient(circle at 80% 75%,rgba(60,35,10,.3),transparent 35%),linear-gradient(rgba(255,240,200,.08),rgba(40,20,0,.25));pointer-events:none}
 .row.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 
 .offscreen{position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
@@ -177,7 +180,7 @@ button:disabled{cursor:default;opacity:.55}
       <div class="size" id="sumNote" hidden style="font-size:13px;color:#6b7b8a">📝 summarising for the reply chain…</div>
       <div class="bleeps" id="bleepBox" hidden></div>
       <div class="row" id="resRow">
-        <button class="gbtn blue" id="shareBtn" aria-label="Share to Discord"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg></button>
+        <button class="gbtn dc" id="shareBtn" aria-label="Share to Discord"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg></button>
         <button class="gbtn ig" id="igBtn" aria-label="Share to Instagram"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="0.6" fill="#fff"/></svg></button>
         <button class="gbtn grey" id="dlBtn" aria-label="Download video"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 20h16"/></svg></button>
         <button class="gbtn grey" id="againBtn" aria-label="Record another"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
@@ -2069,6 +2072,49 @@ $('replyX').addEventListener('click', () => { S.replyTo = null; setReplyUI(); })
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   try { S.chainIn = await unpackChain(m[1]); await fontReady; openChain(S.chainIn); } catch (e) { console.error(e); toast('That reply link is broken'); }
 })();
+
+/* ---------- decayed share icons: old, cracked, dying versions of the platform logos ---------- */
+function decayLogo(img, seed) {
+  const N = 112, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d', { willReadFrequently: true });
+  let s = seed | 0 || 7; const R = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  const m = 6, sz = N - m * 2 - 8;   // leave room at the bottom for drips
+  x.save(); x.beginPath(); const r = sz * .22, X = m, Y = m;
+  x.moveTo(X + r, Y); x.arcTo(X + sz, Y, X + sz, Y + sz, r); x.arcTo(X + sz, Y + sz, X, Y + sz, r); x.arcTo(X, Y + sz, X, Y, r); x.arcTo(X, Y, X + sz, Y, r); x.closePath(); x.clip();
+  x.drawImage(img, X, Y, sz, sz); x.restore();
+  // faded, yellowed, grainy
+  const id = x.getImageData(0, 0, N, N), d = id.data, desat = .45 + R() * .3;
+  for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const l = d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11, n = (R() - .5) * 46;
+    d[i] = Math.min(255, (d[i] * (1 - desat) + l * desat) * .92 + 26 + n); d[i + 1] = Math.min(255, (d[i + 1] * (1 - desat) + l * desat) * .86 + 16 + n); d[i + 2] = Math.min(255, (d[i + 2] * (1 - desat) + l * desat) * .66 + n); }
+  x.putImageData(id, 0, 0);
+  x.globalCompositeOperation = 'source-atop';
+  // rust and water stains
+  for (let k = 0; k < 6; k++) { const px = m + R() * sz, py = m + R() * sz, rad = 8 + R() * 22, gr = x.createRadialGradient(px, py, 0, px, py, rad);
+    gr.addColorStop(0, 'rgba(' + (90 + R() * 40 | 0) + ',' + (45 + R() * 20 | 0) + ',15,' + (.35 + R() * .3) + ')'); gr.addColorStop(1, 'rgba(60,30,10,0)'); x.fillStyle = gr; x.fillRect(0, 0, N, N); }
+  // burnt edges
+  const vg = x.createRadialGradient(N / 2, N / 2, sz * .25, N / 2, N / 2, sz * .75); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(25,12,0,.65)'); x.fillStyle = vg; x.fillRect(0, 0, N, N);
+  // scratches
+  for (let k = 0; k < 9; k++) { x.strokeStyle = 'rgba(255,245,220,' + (.15 + R() * .3) + ')'; x.lineWidth = .6 + R(); x.beginPath(); const a = R() * 6.28, px = m + R() * sz, py = m + R() * sz, L = 10 + R() * 40; x.moveTo(px, py); x.lineTo(px + Math.cos(a) * L, py + Math.sin(a) * L); x.stroke(); }
+  // cracks
+  for (let k = 0; k < 3; k++) { let px = m + R() * sz, py = R() < .5 ? m : m + R() * sz, a = Math.PI / 2 + (R() - .5) * 1.6; x.beginPath(); x.moveTo(px, py);
+    for (let j = 0; j < 7; j++) { a += (R() - .5) * 1.1; px += Math.cos(a) * (5 + R() * 7); py += Math.sin(a) * (5 + R() * 7); x.lineTo(px, py); }
+    x.strokeStyle = 'rgba(20,10,5,.85)'; x.lineWidth = 1.6; x.stroke(); x.translate(.9, .9); x.strokeStyle = 'rgba(255,240,210,.35)'; x.lineWidth = .8; x.stroke(); x.setTransform(1, 0, 0, 1, 0, 0); }
+  x.globalCompositeOperation = 'destination-out';
+  // chipped chunks
+  for (let k = 0; k < 3; k++) { const edge = R() * 4 | 0, t = m + R() * sz; let px = edge === 0 ? t : edge === 1 ? m + sz : edge === 2 ? t : m, py = edge === 0 ? m : edge === 1 ? t : edge === 2 ? m + sz : t;
+    x.beginPath(); for (let j = 0; j < 7; j++) { const a = j / 7 * 6.28, rr2 = 4 + R() * 8; x.lineTo(px + Math.cos(a) * rr2, py + Math.sin(a) * rr2); } x.fill(); }
+  x.globalCompositeOperation = 'source-over';
+  // melting drips off the bottom
+  const base = x.getImageData(0, m + sz - 3, N, 1).data;
+  for (let k = 0; k < 4; k++) { const px = m + 8 + R() * (sz - 16) | 0, i = px * 4; if (base[i + 3] < 100) continue; const L = 4 + R() * 9, w = 2 + R() * 3;
+    x.fillStyle = 'rgba(' + base[i] + ',' + base[i + 1] + ',' + base[i + 2] + ',.95)'; x.fillRect(px - w / 2, m + sz - 4, w, L); x.beginPath(); x.arc(px, m + sz - 4 + L, w * .75, 0, 7); x.fill(); }
+  return c.toDataURL('image/png');
+}
+function decayShareIcons() {
+  const seed = (Date.now() % 100000) + 1;
+  const put = (id, img, k) => { const b = $(id); if (!b) return; const go = () => { try { b.innerHTML = '<img alt="" src="' + decayLogo(img, seed * k) + '" style="width:38px;height:38px;display:block;filter:drop-shadow(0 1px 1px rgba(0,0,0,.45))">'; } catch (e) { console.error(e); } }; if (img.complete && img.naturalWidth) go(); else img.addEventListener('load', go, { once: true }); };
+  put('shareBtn', LOGOS[3], 3); put('igBtn', LOGOS[0], 7);
+}
+decayShareIcons();
 
 /* ---------- PWA ---------- */
 (function pwa() {
