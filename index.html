@@ -538,7 +538,7 @@ O.blend={n:'🥤 Blender',f(t){bg();const cx=W/2,top=40,bot=210;const b0=1.0,b1=
     else if(t<b1){const a=t*25+i*2.1,r=24;for(let k=0;k<3;k++)logo(i,cx+Math.cos(a-k*.25)*r,lerp(restY,bot-60,fill)+Math.sin(a-k*.25)*8,40*(1-fill*.8),{a:(.5-k*.15)*(1-fill),r:a})}});g.restore();
   g.strokeStyle='rgba(220,240,255,.8)';g.lineWidth=3;g.beginPath();g.moveTo(cx-62,top);g.lineTo(cx-44,bot);g.lineTo(cx+44,bot);g.lineTo(cx+62,top);g.stroke();
   rr(cx-56,bot,112,46,8);g.fillStyle='#2b2f36';g.fill();g.fillStyle=t>b0&&t<b1?'#4cd964':'#555';g.beginPath();g.arc(cx,bot+23,7,0,7);g.fill();
-  if(t>b1){rr(cx-40,120,80,26,4);g.fillStyle='#fff';g.fill();g.fillStyle='#333';g.font='bold 13px '+SANS;g.textAlign='center';g.textBaseline='middle';g.fillText('CONTENT',cx,134)}g.restore();
+  g.restore();
   face(t,2.3,H*.5)},s:[['plop',.45],['plop',.63],['plop',.81],['plop',.99],['whir',1.05,.85],['pop',2.3]]};
 
 // ---- sound ----
@@ -1266,10 +1266,16 @@ const TOY = (() => {
     const inPost = p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h;
     if (!inPost) { if (bigT) { bigT = 0; } return; }
     const k = r.w / S.ev.cv.width, wx = (p.x - r.x) / k, wy = (p.y - r.y) / k, pad = 4 / k;
-    const wd = (S.ev.words || []).filter(w2 => !w2.torn && wx >= w2.x - pad && wx <= w2.x + w2.w + pad && wy >= w2.y - pad && wy <= w2.y + w2.h + pad)
+    const wdF = (S.ev.words || []).filter(w2 => !w2.torn && wx >= w2.x - pad && wx <= w2.x + w2.w + pad && wy >= w2.y - pad && wy <= w2.y + w2.h + pad)
       .sort((a2, b2) => Math.hypot(wx - a2.x - a2.w / 2, wy - a2.y - a2.h / 2) - Math.hypot(wx - b2.x - b2.w / 2, wy - b2.y - b2.h / 2))[0];
-    if (!wd) { bigT = bigT ? 0 : 1; return; }
-    wd.torn = true; sfx('rip'); e.preventDefault();
+    let wd2 = wdF;
+    if (!wd2) {
+      if (!bigT || big < 0.8) { bigT = 1; return; }
+      const cw = S.ev.cv.width * 0.22, ch = Math.max(14, S.ev.cv.width * 0.07);
+      wd2 = { x: Math.max(0, Math.min(S.ev.cv.width - cw, wx - cw / 2)), y: Math.max(0, Math.min(S.ev.cv.height - ch, wy - ch / 2)), w: cw, h: ch };
+      (S.ev.words = S.ev.words || []).push(wd2);
+    }
+    const wd = wd2; wd.torn = true; sfx('rip'); e.preventDefault();
     const gk = Math.max(2.2, cv.height * 0.13 / (wd.h * k)), nb = { img: chunk(wd), k: k * gk, w: wd.w * k, h: wd.h * k, tw: wd.w * k * gk, th: wd.h * k * gk, x: r.x + (wd.x + wd.w / 2) * k, y: r.y + (wd.y + wd.h / 2) * k, vx: 0, vy: 0, rot: 0, vr: 0, hits: 0, burn: 0, shake: 0, held: true };
     bodies.push(nb); grab = { b: nb, p0: p, lastP: p, down: p.t, moved: 0 }; e.preventDefault(); });
   cv.addEventListener('pointermove', e => { if (!grab) return; const p = pt(e), b = grab.b, dt = Math.max(1, p.t - grab.lastP.t) / 1000;
