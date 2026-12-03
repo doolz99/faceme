@@ -48,7 +48,7 @@ button:disabled{cursor:default;opacity:.55}
 #cropCv{width:100%;max-height:58vh;object-fit:contain;touch-action:none;border-radius:6px;background:#111;display:block;cursor:crosshair}
 .mcard input{height:46px;border:1px solid #c5d3df;border-radius:8px;padding:0 12px;font-size:16px;font-family:inherit;width:100%}
 #capIn{font-family:Anton,Impact,sans-serif;font-size:22px;text-transform:uppercase;letter-spacing:1px}
-#ccBtn{left:140px;padding:0 10px;font-family:Anton,Impact,sans-serif;font-size:16px;letter-spacing:1px}
+#ccBtn{left:140px;min-width:40px;padding:0;font-family:Anton,Impact,sans-serif;font-size:22px}
 #ccBtn[aria-pressed="true"]{border-color:#7a5c00;background:linear-gradient(#ffe98a,#f7c81d 50%,#e0b00a 51%,#f7cf3a);color:#3a2a00}
 #ccBtn.loading{animation:pulse .8s ease-in-out infinite}
 #bleepBtn{left:78px;padding:0 10px;font-family:Anton,Impact,sans-serif;font-size:16px;letter-spacing:1px}
@@ -107,7 +107,7 @@ button:disabled{cursor:default;opacity:.55}
         <div class="rec-pill" aria-live="polite"><i></i><span id="recTime">0:00</span></div>
         <button class="ibtn" id="shyBtn" aria-pressed="false" aria-label="Shy mode: hide your eyes">SHY</button>
         <button class="ibtn" id="bleepBtn" aria-pressed="false" aria-label="Auto-bleep swear words" hidden>#!@</button>
-        <button class="ibtn" id="ccBtn" aria-pressed="false" aria-label="Make a subtitled GIF" hidden>CC</button>
+        <button class="ibtn" id="ccBtn" aria-pressed="false" aria-label="Stubborn mode: also send a subtitled GIF for people who won't press play" hidden>!</button>
         <button class="ibtn" id="flipBtn" aria-label="Flip camera">
           <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5.2-2"/><path d="M15 13a3 3 0 0 1-5.2 2"/></svg>
         </button>
@@ -1193,7 +1193,7 @@ function renderBleeps() {
 }
 function setBleepUI() { $('bleepBtn').setAttribute('aria-pressed', String(!!S.bleepOn)); if (!S.bleepLoading) $('bleepBtn').textContent = '#!@'; }
 try { S.subsOn = localStorage.getItem('faceme.subs') === '1'; } catch (e) {}
-function setCcUI() { $('ccBtn').setAttribute('aria-pressed', String(!!S.subsOn)); if (!S.ccLoading) $('ccBtn').textContent = 'CC'; }
+function setCcUI() { $('ccBtn').setAttribute('aria-pressed', String(!!S.subsOn)); if (!S.ccLoading) $('ccBtn').textContent = '!'; }
 $('ccBtn').addEventListener('click', async () => {
   if (S.recorder) return;
   S.subsOn = !S.subsOn; setCcUI();
@@ -1202,7 +1202,7 @@ $('ccBtn').addEventListener('click', async () => {
     S.ccLoading = true; $('ccBtn').classList.add('loading');
     const ok = await loadBleeper();
     S.ccLoading = false; $('ccBtn').classList.remove('loading'); setCcUI();
-    if (!ok) { S.subsOn = false; setCcUI(); toast('Subtitles unavailable'); }
+    if (!ok) { S.subsOn = false; setCcUI(); toast('Stubborn mode unavailable'); }
   }
 });
 $('bleepBtn').addEventListener('click', async () => {
