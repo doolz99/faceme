@@ -2170,7 +2170,7 @@ const shareText = ig => {
 };
 // Discord links play a random cartoon episode (e/N/), never the same one twice in a row.
 // Add an episode = drop strips/discord/epN.gif + e/N/index.html, then bump EPISODES. Instagram keeps its own pages (i/).
-const EPISODES = 4;
+const EPISODES = 7;
 let shareEp = 0;
 const nextEpisode = () => { let last = 0; try { last = +localStorage.getItem('fmEpLast') || 0; } catch (e) {} let n; do { n = 1 + Math.floor(Math.random() * EPISODES); } while (n === last && EPISODES > 1); try { localStorage.setItem('fmEpLast', n); } catch (e) {} return n; };
 const shareLink = ig => siteLink() + (ig ? 'i/' + (1 + Math.floor(Math.random() * 5)) : 'e/' + (shareEp || 1)) + '/' + (S.chainEnc ? '#c=' + S.chainEnc : '');
