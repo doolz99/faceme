@@ -36,7 +36,7 @@ button:disabled{cursor:default;opacity:.55}
 
 .panel{margin:14px 14px 0;padding:14px;background:#fff;border:1px solid #c5d3df;border-radius:12px;box-shadow:0 2px 6px rgba(31,116,184,.12);display:flex;flex-direction:column;gap:14px}
 .screen{position:relative;height:min(58vh,480px);min-height:240px;border-radius:8px;overflow:hidden;background:#232a33;border:4px solid #e9eef3}
-#out{width:100%;height:100%;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:block}
+#out{touch-action:none;width:100%;height:100%;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:block}
 .ibtn{position:absolute;top:8px;height:40px;min-width:40px;border-radius:8px;border:1px solid rgba(255,255,255,.4);background:linear-gradient(rgba(255,255,255,.3),rgba(255,255,255,.08));display:flex;align-items:center;justify-content:center;color:#fff}
 .ibtn svg{width:20px;height:20px}
 #flipBtn{right:8px}
@@ -1244,7 +1244,8 @@ const TOY = (() => {
     const e = big; return { x: lerp(corner.x, full.x, e), y: lerp(corner.y, full.y, e), w: lerp(corner.w, full.w, e), h: lerp(corner.h, full.h, e) }; }
   function post(r) { boxAt(r); const ev = S.ev; if (!ev || !ev.words) return; const k = r.w / ev.cv.width; g.fillStyle = ev.bg;
     ev.words.forEach(wd => { if (wd.torn) g.fillRect(r.x + wd.x * k, r.y + wd.y * k, wd.w * k, wd.h * k); }); }
-  const pt = e => { const b = cv.getBoundingClientRect(); return { x: (e.clientX - b.left) / b.width * cv.width, y: (e.clientY - b.top) / b.height * cv.height, t: performance.now() }; };
+  const pt = e => { const b = cv.getBoundingClientRect(), k = Math.min(b.width / cv.width, b.height / cv.height), ox = b.left + (b.width - cv.width * k) / 2, oy = b.top + (b.height - cv.height * k) / 2;
+    return { x: (e.clientX - ox) / k, y: (e.clientY - oy) / k, t: performance.now() }; };
   const live = () => S.recording && S.ev && S.evRect && S.evPlan && evEl(performance.now()) >= S.evPlan.full + 0.4;
   function chunk(wd) { const c = document.createElement('canvas'); c.width = wd.w; c.height = wd.h; c.getContext('2d').drawImage(S.ev.cv, wd.x, wd.y, wd.w, wd.h, 0, 0, wd.w, wd.h); return c; }
   function hitBody(p) { for (let i = bodies.length - 1; i >= 0; i--) { const b = bodies[i]; if (Math.abs(p.x - b.x) < b.w / 2 + 6 && Math.abs(p.y - b.y) < b.h / 2 + 6) return b; } return null; }
@@ -1261,9 +1262,11 @@ const TOY = (() => {
     if (b) { grab = { b, p0: p, lastP: p, down: p.t, moved: 0 }; b.held = true; e.preventDefault(); return; }
     const inPost = p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h;
     if (!inPost) { if (bigT) { bigT = 0; } return; }
-    if (!bigT || big < 0.8) { bigT = 1; return; }
-    const k = r.w / S.ev.cv.width, wx = (p.x - r.x) / k, wy = (p.y - r.y) / k, wd = (S.ev.words || []).find(w2 => !w2.torn && wx >= w2.x && wx <= w2.x + w2.w && wy >= w2.y && wy <= w2.y + w2.h);
-    if (!wd) return; wd.torn = true; sfx('rip');
+    const k = r.w / S.ev.cv.width, wx = (p.x - r.x) / k, wy = (p.y - r.y) / k, pad = 4 / k;
+    const wd = (S.ev.words || []).filter(w2 => !w2.torn && wx >= w2.x - pad && wx <= w2.x + w2.w + pad && wy >= w2.y - pad && wy <= w2.y + w2.h + pad)
+      .sort((a2, b2) => Math.hypot(wx - a2.x - a2.w / 2, wy - a2.y - a2.h / 2) - Math.hypot(wx - b2.x - b2.w / 2, wy - b2.y - b2.h / 2))[0];
+    if (!wd) { bigT = bigT ? 0 : 1; return; }
+    wd.torn = true; sfx('rip'); e.preventDefault();
     const gk = Math.max(2.2, cv.height * 0.13 / (wd.h * k)), nb = { img: chunk(wd), k: k * gk, w: wd.w * k, h: wd.h * k, tw: wd.w * k * gk, th: wd.h * k * gk, x: r.x + (wd.x + wd.w / 2) * k, y: r.y + (wd.y + wd.h / 2) * k, vx: 0, vy: 0, rot: 0, vr: 0, hits: 0, burn: 0, shake: 0, held: true };
     bodies.push(nb); grab = { b: nb, p0: p, lastP: p, down: p.t, moved: 0 }; e.preventDefault(); });
   cv.addEventListener('pointermove', e => { if (!grab) return; const p = pt(e), b = grab.b, dt = Math.max(1, p.t - grab.lastP.t) / 1000;
