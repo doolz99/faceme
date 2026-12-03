@@ -890,7 +890,8 @@ function shyGlow(now, W, H) {
   g.save();
   const eyeOpen = blink.map(b => 1 - Math.min(1, b * 1.4));
   eyes.forEach((sh, i) => { if (eyeOpen[i] > .1) fillGlow(S.eyeGlow || 'neon', sh, t, U, S.shyHue || 190, eyeOpen[i], 'eye', i); });
-  if (jaw > .04) fillGlow(S.mouthGlow || 'hot', lipI, t, U, ((S.shyHue || 190) + 150) % 360, Math.min(1, .35 + jaw * 1.8), 'mouth', 0);
+  if (jaw > .14) { const mb = bbox(lipI), shrink = lipI.map(([x, y]) => [mb.cx + (x - mb.cx) * .82, mb.cy + (y - mb.cy) * .78]);
+    fillGlow(S.mouthGlow || 'hot', shrink, t, U, ((S.shyHue || 190) + 150) % 360, Math.min(1, (jaw - .14) * 2.4), 'mouth', 0); }
   g.restore();
 }
 function path(pts, close) { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); if (close) g.closePath(); }
@@ -899,7 +900,7 @@ let glowNoise = null;
 // fill the inside of an eye / the open mouth with light. k = how open (0..1)
 function fillGlow(kind, sh, t, U, hue, k, part, idx) {
   const b = bbox(sh), r = Math.max(b.w, b.h) / 2 + 1, col = `hsl(${hue},100%,60%)`;
-  const halo = (c, blur, a) => { g.save(); g.globalAlpha = a; g.shadowColor = c; g.shadowBlur = blur; path(sh, true); g.fillStyle = c; g.fill(); g.restore(); };
+  const halo = (c, blur, a) => { if (part === 'mouth') { blur *= .35; a *= .6; } g.save(); g.globalAlpha = a; g.shadowColor = c; g.shadowBlur = blur; path(sh, true); g.fillStyle = c; g.fill(); g.restore(); };
   const clipIn = fn => { g.save(); path(sh, true); g.clip(); fn(); g.restore(); };
   if (kind === 'neon') { halo(col, 18 * U, .9 * k); halo(col, 6 * U, 1); clipIn(() => { g.fillStyle = `rgba(255,255,255,${.55 * k})`; g.fillRect(b.x0, b.cy - b.h * .2, b.w, b.h * .4); }); }
   else if (kind === 'hot') { halo('#fff3c4', 22 * U, .8 * k); clipIn(() => { const gr = g.createRadialGradient(b.cx, b.cy, 0, b.cx, b.cy, r); gr.addColorStop(0, '#ffffff'); gr.addColorStop(.45, '#fff2a8'); gr.addColorStop(1, col); g.fillStyle = gr; g.fillRect(b.x0 - 2, b.y0 - 2, b.w + 4, b.h + 4); }); }
