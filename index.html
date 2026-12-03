@@ -189,7 +189,7 @@ const LOGO_SRC = ["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAAB
 /* ---------- settings ---------- */
 const MB = 1000000, CAP = 20 * MB, SAFETY = 0.10, STOP_MARGIN = 0.3 * MB;
 const FPS = 12, VIDEO_BPS = 40000, LONG = 176, SHORT = 144;
-const INTRO = 2.0, OUTRO = 3.0;
+const INTRO = 2.1, OUTRO = 3.0;
 const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
 const VENDOR = 'vendor/mediapipe/';
 
@@ -519,6 +519,146 @@ function drawOutro(el, t, now) {
   g.restore();
 }
 const OUTRO_POOL = ['poop', 'gun', 'squad', 'flush', 'shred', 'uninst', 'trash', 'stomp', 'rocket', 'blend'];
+
+/* ---------- intro: thumbnail -> hard cut -> 3D FACE ME made of the live video -> random 3D transition into the video ---------- */
+const INTROS = (() => {
+const CUT_END = 0.9, TR_END = 1.7;           // logo holds until CUT_END, transition runs until TR_END, then the watermark slots (until INTRO)
+const KINDS = ['dive', 'particles', 'voxels', 'ascii', 'tiles', 'cube'];
+const cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ez = p => 1 - Math.pow(1 - cl(p), 3), ein = p => Math.pow(cl(p), 3);
+const eio = p => { p = cl(p); return p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; };
+const mk = () => document.createElement('canvas');
+const vc = mk(), vx = vc.getContext('2d'), sm = mk(), sx = sm.getContext('2d', { willReadFrequently: true });
+const tMask = mk(), tDark = mk(), L = mk(), lx = L.getContext('2d'), LS = mk(), lsx = LS.getContext('2d');
+let dimKey = '', W = 0, H = 0, U = 1, GX = 88, GY = 72, PTS = [], CELLS = [], TGT = [], VOX = [];
+function rng(s) { return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
+function setup() {
+  W = cv.width; H = cv.height; const key = W + 'x' + H; if (key === dimKey) return; dimKey = key;
+  U = Math.min(W, H) / 288; const port = H > W; GX = port ? 72 : 88; GY = port ? 88 : 72;
+  [vc, tMask, tDark, L, LS].forEach(c => { c.width = W; c.height = H; }); sm.width = GX; sm.height = GY;
+  const fs = Math.min(W * 0.375, H * 0.46);
+  [[tMask, '#fff'], [tDark, '#5a0a10']].forEach(([c, col]) => { const x = c.getContext('2d'); x.clearRect(0, 0, W, H); x.font = Math.round(fs) + 'px Anton, Impact, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = col; x.fillText('FACE', W / 2, H * 0.34); x.fillText('ME', W / 2, H * 0.71); });
+  const d = tMask.getContext('2d').getImageData(0, 0, W, H).data, st = Math.max(2, Math.round(W / 117));
+  PTS = []; for (let y = 0; y < H; y += st) for (let x = 0; x < W; x += st) if (d[(y * W + x) * 4 + 3] > 128) PTS.push([x, y, y < H * 0.52 ? [255, 50, 60] : [255, 230, 0]]);
+  const cw = W / (GX / 2), ch = H / (GY / 2); CELLS = [];
+  for (let y = 0; y < GY / 2; y++) for (let x = 0; x < GX / 2; x++) { let c = 0; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const px = Math.floor(x * cw + (i + .5) * cw / 4), py = Math.floor(y * ch + (j + .5) * ch / 4); if (d[(py * W + px) * 4 + 3] > 128) c++; } if (c >= 8) CELLS.push([x, y]); }
+  const r = rng(5); TGT = []; for (let i = 0; i < GX * GY; i++) { const p = PTS[(r() * PTS.length) | 0] || [W / 2, H / 2, [255, 50, 60]]; TGT.push({ x: p[0], y: p[1], c: p[2], sw: r() * 6.28 }); }
+  const r2 = rng(3), n = (GX / 2) * (GY / 2), ord = [...Array(n).keys()].sort(() => r2() - .5); VOX = new Array(n);
+  ord.forEach((bi, k) => { const c = CELLS[k]; VOX[bi] = c ? { sx: c[0] * cw, sy: c[1] * ch, txt: true, o: r2() } : { sx: (r2() - .5) * W * 2 + W / 2, sy: H + r2() * H, txt: false, o: r2() }; });
+}
+function grab(now, t) { drawCam(now, t); vx.drawImage(cv, 0, 0); sx.imageSmoothingEnabled = true; sx.drawImage(cv, 0, 0, GX, GY); return sx.getImageData(0, 0, GX, GY).data; }
+function logo(s, a, dz, c = g) {
+  lx.globalCompositeOperation = 'source-over'; lx.clearRect(0, 0, W, H); lx.drawImage(vc, 0, 0); lx.globalCompositeOperation = 'destination-in'; lx.drawImage(tMask, 0, 0);
+  const dr = (img, z) => { c.save(); c.translate(W / 2 + Math.sin(a) * z * 1.2 * U, H / 2 + z * .5 * U); c.scale(s * Math.cos(a), s); c.translate(-W / 2, -H / 2); c.drawImage(img, 0, 0); c.restore(); };
+  for (let z = dz; z > 0; z--) dr(tDark, z); dr(L, 0);
+}
+function logoScene(el, c = g) {
+  c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+  const punch = 1 + 0.35 * Math.exp(-el * 9), a = Math.sin(el * 5) * .35 * Math.exp(-el * 2.2) + Math.sin(el * 1.7) * .06;
+  logo(punch * (1 + .03 * Math.sin(el * 3)), a, 12, c);
+}
+function proj(x, y, z, a, b) { x -= W / 2; y -= H / 2; let X = x * Math.cos(a) + z * Math.sin(a), Z = -x * Math.sin(a) + z * Math.cos(a); const Y = y * Math.cos(b) - Z * Math.sin(b); Z = y * Math.sin(b) + Z * Math.cos(b); const s = 420 * U / (420 * U + Z); return [W / 2 + X * s, H / 2 + Y * s, s, Z]; }
+const fadeIn = (p, from) => { if (p > from) { g.globalAlpha = cl((p - from) / (1 - from)); g.drawImage(vc, 0, 0); g.globalAlpha = 1; } };
+const TR = {
+  dive(p) { const q = ein(p); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); logo(1 + 25 * q, 0, Math.round(12 * (1 - q))); fadeIn(q, .55); },
+  particles(p, d) {
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const m = eio(p), a = (1 - m) * Math.PI * 1.2, cw = W / GX, chh = H / GY, out = [];
+    for (let y = 0; y < GY; y++) for (let x = 0; x < GX; x++) {
+      const i = y * GX + x, tg = TGT[i], k = i * 4, br = (d[k] + d[k + 1] + d[k + 2]) / 765, sw = Math.sin(m * Math.PI) * 60 * U;
+      const px = tg.x + ((x + .5) * cw - tg.x) * m + Math.cos(tg.sw) * sw, py = tg.y + ((y + .5) * chh - tg.y) * m + Math.sin(tg.sw) * sw, pz = Math.sin(m * Math.PI) * (br - .45) * -160 * U;
+      out.push([proj(px, py, pz, a, 0), tg.c, k]);
+    }
+    out.sort((u, v) => v[0][3] - u[0][3]);
+    for (const [q, tc, k] of out) { g.fillStyle = 'rgb(' + ((tc[0] + (d[k] - tc[0]) * m) | 0) + ',' + ((tc[1] + (d[k + 1] - tc[1]) * m) | 0) + ',' + ((tc[2] + (d[k + 2] - tc[2]) * m) | 0) + ')'; const s = cw * (.75 + .35 * m) * q[2]; g.fillRect(q[0] - s / 2, q[1] - s / 2, s + .5, s + .5); }
+    fadeIn(p, .85);
+  },
+  voxels(p, d) {
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const mv = eio(p), b = Math.sin(mv * Math.PI) * .85, gx = GX / 2, gy = GY / 2, cw = W / gx, chh = H / gy, list = [];
+    for (let y = 0; y < gy; y++) for (let x = 0; x < gx; x++) {
+      const bi = y * gx + x, v = VOX[bi], k = ((y * 2) * GX + x * 2) * 4, c = [d[k], d[k + 1], d[k + 2]], br = (c[0] + c[1] + c[2]) / 765;
+      const local = v.txt ? mv : cl((mv - .15) / .85), tc = v.sy < H * .52 ? [255, 50, 60] : [255, 230, 0];
+      if (!v.txt && local <= 0) continue;
+      const X = v.sx + (x * cw - v.sx) * local, Y = v.sy + (y * chh - v.sy) * local - Math.sin(local * Math.PI) * 40 * U * v.o, h = (v.txt ? 14 * U : 0) + (br * 46 * U - (v.txt ? 14 * U : 0)) * local;
+      const col = v.txt ? c.map((cc, j) => tc[j] + (cc - tc[j]) * cl((mv - .3) / .5)) : c; list.push([X, Y, h, col]);
+    }
+    list.sort((u, v) => u[1] - v[1]);
+    for (const [x, y, h, c] of list) {
+      const A = proj(x, y, h, 0, b), B = proj(x + cw, y, h, 0, b), C = proj(x + cw, y + chh, h, 0, b), D = proj(x, y + chh, h, 0, b), E = proj(x + cw, y + chh, 0, 0, b), F = proj(x, y + chh, 0, 0, b);
+      g.fillStyle = 'rgb(' + c.map(v => v * .55 | 0) + ')'; g.beginPath(); g.moveTo(D[0], D[1]); g.lineTo(C[0], C[1]); g.lineTo(E[0], E[1]); g.lineTo(F[0], F[1]); g.fill();
+      g.fillStyle = 'rgb(' + c.map(v => v | 0) + ')'; g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.lineTo(C[0], C[1]); g.lineTo(D[0], D[1]); g.fill();
+    }
+    fadeIn(p, .85);
+  },
+  ascii(p, d, el) {
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const gx = GX / 2, gy = GY / 2, cw = W / gx, chh = H / gy, r = rng(9), fl = rng(1 + ((el * 20) | 0)), m = cl((p - .15) / .6), CH = ' .:-=+*#%@';
+    const inT = new Set(CELLS.map(([x, y]) => x + ',' + y)); g.font = 'bold ' + Math.round(chh * 1.05) + 'px monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let y = 0; y < gy; y++) for (let x = 0; x < gx; x++) {
+      const k = ((y * 2) * GX + x * 2) * 4, br = (d[k] + d[k + 1] + d[k + 2]) / 765, th = r(), isT = inT.has(x + ',' + y); let ch, col, a = 1;
+      if (th < m) { ch = CH[Math.min(9, (br * 10) | 0)]; col = 'rgb(' + d[k] + ',' + d[k + 1] + ',' + d[k + 2] + ')'; }
+      else if (p < .15) { if (!isT) continue; ch = '#@%'[(x + y) % 3]; col = y < gy * .52 ? '#ff323c' : '#ffe600'; }
+      else { ch = String.fromCharCode(33 + ((fl() * 90) | 0)); col = isT ? (y < gy * .52 ? '#ff323c' : '#ffe600') : '#3f8'; a = isT ? 1 : .6; }
+      g.globalAlpha = a; g.fillStyle = col; g.fillText(ch, x * cw + cw / 2, y * chh + chh / 2);
+    }
+    g.globalAlpha = 1; fadeIn(p, .75);
+  },
+  tiles(p) {
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const nx = 11, ny = 9, tw = W / nx, th = H / ny;
+    for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) {
+      const s = (c + r * .6) / (nx - 1 + (ny - 1) * .6) * .55, q = cl((p - s) / .4), k = Math.cos(Math.PI * q), hh = Math.abs(k) * th; if (hh < .5) continue;
+      g.drawImage(q < .5 ? LS : vc, c * tw, r * th, tw, th, c * tw, r * th + th / 2 - hh / 2, tw + .5, hh);
+      if (q > 0 && q < 1) { g.fillStyle = 'rgba(0,0,0,' + (.5 * (1 - Math.abs(k))) + ')'; g.fillRect(c * tw, r * th + th / 2 - hh / 2, tw + .5, hh); }
+    }
+  },
+  cube(p) {
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const sh = ez(p / .2), rot = eio((p - .15) / .7), back = ez((p - .85) / .15);
+    const s = p < .85 ? 1 - .38 * sh : .62 + .38 * back, a = rot * Math.PI / 2, w = W * s, hg = H * s, f = 520 * U;
+    if (p >= .85) { g.drawImage(vc, (W - w) / 2, (H - hg) / 2, w, hg); return; }
+    const face = (img, fn) => { const n = 40; for (let i = 0; i < n; i++) { const P = u => { const [x, z] = fn(u), X = x * Math.cos(a) - z * Math.sin(a), Z = x * Math.sin(a) + z * Math.cos(a), k = f / (f - Z + w / 2); return [W / 2 + X * k, k]; }; const [x1, k1] = P(i / n), [x2, k2] = P((i + 1) / n); if (x2 - x1 <= 0) continue; const hh = hg * (k1 + k2) / 2; g.drawImage(img, i / n * W, 0, W / n, H, x1, H / 2 - hh / 2, x2 - x1 + .6, hh); } };
+    if (Math.cos(a) > .01) face(LS, u => [-w / 2 + u * w, w / 2]); if (Math.sin(a) > .01) face(vc, u => [w / 2, w / 2 - u * w]);
+  },
+};
+function draw(el, now, t) {
+  setup(); const d = grab(now, t), k = S.introKind || 'dive';
+  if (el < CUT_END) { logoScene(el); if (el < 0.05) { g.fillStyle = 'rgba(255,255,255,0.85)'; g.fillRect(0, 0, W, H); } return; }
+  if (el < TR_END) {
+    if (k === 'tiles' || k === 'cube') logoScene(CUT_END, lsx);
+    try { TR[k]((el - CUT_END) / (TR_END - CUT_END), d, el); } catch (e) { console.error(e); g.drawImage(vc, 0, 0); }
+    return;
+  }
+  g.drawImage(vc, 0, 0);
+  const sp = slotPos(), q = back(cl((el - TR_END) / (INTRO - TR_END)));
+  meme(lerp(W / 2, sp.x, q), lerp(H / 2, sp.y, q), lerp(bigSize(), sp.s, q));
+}
+// ---- sound (into the recording's HQ effects bus) ----
+let ac, NB;
+function prep() { ac = A.ac; if (!NB || NB.sampleRate !== ac.sampleRate) { NB = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const dd = NB.getChannelData(0); for (let i = 0; i < dd.length; i++) dd[i] = Math.random() * 2 - 1; } }
+function shp(kk) { const s = ac.createWaveShaper(), N = 1024, c = new Float32Array(N); for (let i = 0; i < N; i++) { const x = i / N * 2 - 1; c[i] = Math.tanh(x * kk) / Math.tanh(kk); } s.curve = c; return s; }
+function bus(drive) { const i = ac.createGain(); if (drive) { const s = shp(drive); i.connect(s); s.connect(A.sfx); } else i.connect(A.sfx); return i; }
+function env(gp, t, a, v, h, r) { gp.setValueAtTime(0.0001, t); gp.exponentialRampToValueAtTime(v, t + a); gp.setValueAtTime(v, t + a + h); gp.exponentialRampToValueAtTime(0.0001, t + a + h + r); }
+function o(dst, type, f, t, a, v, h, r, x = {}) { const n = ac.createOscillator(); n.type = type; n.frequency.setValueAtTime(f, t); if (x.f2) n.frequency.exponentialRampToValueAtTime(x.f2, t + (x.ft || a + h)); if (x.det) n.detune.value = x.det; const gn = ac.createGain(); env(gn.gain, t, a, v, h, r); n.connect(gn); gn.connect(dst); n.start(t); n.stop(t + a + h + r + .05); }
+function nz(dst, t, a, v, h, r, type, f, x = {}) { const s = ac.createBufferSource(); s.buffer = NB; s.loop = true; const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t); fl.Q.value = x.q || 1; if (x.f2) fl.frequency.exponentialRampToValueAtTime(x.f2, t + (x.ft || a + h + r)); const gn = ac.createGain(); env(gn.gain, t, a, v, h, r); s.connect(fl); fl.connect(gn); gn.connect(dst); s.start(t); s.stop(t + a + h + r + .05); }
+const N = m => 440 * Math.pow(2, (m - 69) / 12);
+function kick(t, v = 1) { const b = bus(2); o(b, 'sine', 150, t, .002, v, .02, .3, { f2: 45, ft: .12 }); nz(b, t, .001, v * .4, 0, .03, 'highpass', 2000); }
+function riser(t, d) { nz(bus(0), t, d * .9, .35, .01, .05, 'bandpass', 250, { f2: 6500, ft: d, q: 2.5 }); o(bus(0), 'sawtooth', N(40), t, d * .9, .05, .01, .05, { f2: N(72), ft: d }); }
+const TR_SND = {
+  dive: t => { riser(t, .8); kick(t + .8, 1); },
+  particles: t => { riser(t, .8); for (let i = 0; i < 16; i++) o(bus(0), 'sine', 1800 + Math.random() * 2400, t + Math.random() * .7, .002, .05, 0, .12); kick(t + .8, .8); },
+  voxels: t => { const b = bus(3); nz(b, t, .6, .7, .05, .1, 'lowpass', 60, { f2: 200, ft: .8 }); for (let i = 0; i < 14; i++) nz(b, t + Math.random() * .75, .001, .25, 0, .03, 'bandpass', 900 + Math.random() * 2500, { q: 2 }); nz(b, t + .8, .001, .8, .02, .3, 'highpass', 900); kick(t + .8, 1); },
+  ascii: t => { const b = bus(4); for (let i = 0; i < 18; i++) { const s = t + i * .042; o(b, 'square', 200 + Math.random() * 1800, s, .001, .06, .02, .01); } nz(bus(0), t + .55, .01, .3, .1, .15, 'highpass', 3000); kick(t + .8, .7); },
+  tiles: t => { const b = bus(1.5); [0, .2, .4, .6].forEach((s, i) => { [220, 563, 917, 1381].forEach((f, j) => o(b, 'sine', f * (1 + i * .06), t + s, .001, (.5 + i * .1) / (j + 1.5), 0, .4 - j * .06)); nz(b, t + s, .001, .4, 0, .1, 'bandpass', 3000, { q: 1.5 }); }); kick(t + .8, .8); },
+  cube: t => { const b = bus(1.5); [[0, .18], [.3, .18], [.68, .5]].forEach(([s, d], i) => { (i < 2 ? [48, 51, 55] : [47, 50, 53, 35]).forEach(m => { o(b, 'sawtooth', N(m), t + s, .02, .07, d, .2); o(b, 'sawtooth', N(m), t + s, .02, .04, d, .2, { det: 9 }); }); kick(t + s, .8); }); },
+};
+function sound(kind, delay) {
+  prep(); const t = ac.currentTime + 0.02 + (delay || 0);
+  // the hard cut: flash pop + crack + BRAAAM
+  nz(bus(0), t, .001, .9, .02, .12, 'highpass', 2500); nz(bus(2), t, .001, .7, .01, .25, 'lowpass', 5000, { f2: 300 }); o(bus(3), 'sine', 110, t, .003, .9, .05, .7, { f2: 32, ft: .5 });
+  const bb = bus(2.5), f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(200, t); f.frequency.exponentialRampToValueAtTime(2400, t + .1); f.frequency.exponentialRampToValueAtTime(400, t + CUT_END); f.connect(bb);
+  [-12, 0, 12].forEach(dd => { o(f, 'sawtooth', N(33), t, .03, .16, CUT_END - .35, .35, { det: dd }); o(f, 'sawtooth', N(45), t, .03, .09, CUT_END - .35, .35, { det: dd + 4 }); });
+  (TR_SND[kind] || TR_SND.dive)(t + CUT_END);
+}
+let last = '';
+function pick() { let k; do { k = KINDS[Math.random() * KINDS.length | 0]; } while (k === last && KINDS.length > 1); last = k; return k; }
+return { draw, sound, pick };
+})();
 
 /* ---------- shy mode ---------- */
 const SHY_ANIMS = ['wave', 'shake', 'stretch', 'rainbow', 'pop'];
@@ -898,6 +1038,7 @@ function drawSmall(now) {
   const t = now / 1000;
   if (S.outroStart) { drawOutro((now - S.outroStart) / 1000, t, now); return; }
   if (S.thumbUntil && now < S.thumbUntil) { drawThumb(); return; }
+  if (S.introStart && now >= S.introStart && now < S.introStart + INTRO * 1000) { INTROS.draw((now - S.introStart) / 1000, now, t); return; }
   drawCam(now, t);
   drawEvidence(now);
   drawOverlay(now);
@@ -1030,7 +1171,7 @@ async function startWC() {
 }
 function pushFrame(now) {
   const st = S.wc; if (!st || st.failed || st.closing) return;
-  const hot = evidenceHot(now) || (S.thumbUntil && now < S.thumbUntil + 120);
+  const hot = evidenceHot(now) || (S.thumbUntil && now < S.thumbUntil + 120) || (S.introStart && now < S.introStart + (INTRO - 0.3) * 1000);
   let key = st.frames % (FPS * 5) === 0;
   if (hot !== st.hot) { st.hot = hot; try { st.venc.configure(st.vcfg(hot ? HIGH_BPS : LOW_BPS)); } catch (e) {} key = true; }
   if (st.venc.encodeQueueSize > 8) return;
@@ -1484,10 +1625,8 @@ $('recBtn').addEventListener('click', async () => {
   drawCam(t0, t0 / 1000); takeSnap();
   S.recLink = S.ev ? S.ev.link : ''; if (S.ev) planEvidence(); S.thumb = S.ev ? 'thisyou' : pickThumb(); drawThumb(); S.thumbUntil = t0 + THUMB * 1000;
   if (await startAnyRecording()) {
-    const AN = ['slam', 'bounce', 'spin', 'glitch', 'zoom'];
-    let a; do { a = AN[Math.random() * AN.length | 0]; } while (a === S.lastAnim);
-    S.anim = S.lastAnim = a; S.slotted = false; S.introStart = t0 + THUMB * 1000;
-    introSound(SOUND_FOR[a], THUMB);
+    S.introKind = INTROS.pick(); S.slotted = false; S.introStart = t0 + THUMB * 1000;
+    try { INTROS.sound(S.introKind, THUMB); } catch (e) { console.error(e); }
     setRecUI(true);
     if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {}
   }
