@@ -1891,7 +1891,7 @@ function setGif(blob) {
 const siteLink = () => /^https?:$/.test(location.protocol) ? location.origin + location.pathname.replace(/index\.html$/, '') : 'https://doolz99.github.io/faceme/';
 const SHARE_LINES = ['face me', 'watch with sound 🔊', 'I said what I said', 'no thoughts, just face', 'stop typing. face me', 'sound on 🔊'];
 const shareText = ig => {
-  const pre = S.recLink ? '↪ ' + S.recLink + '\n' : '';
+  const pre = S.recLink ? (ig ? '↪ ' + S.recLink : '[↪ replying to this](' + S.recLink + ')') + '\n' : '';
   // Discord gets a masked link ([text](url)) so the long chain link hides behind the words; other apps get the plain link
   const lk = (txt) => ig ? txt + ' → ' + shareLink(ig) : '[' + txt + '](' + shareLink(ig) + ')';
   if (S.replyTo) { const h = S.round ? S.round.h : 1; return pre + '↩ reply #' + (roundNo(S.replyTo) + 1) + ' · ' + HEAT_E[h - 1] + ' ' + HEAT_W[h - 1] + '\n' + lk('see the chain + reply with your face'); }
