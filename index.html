@@ -1067,6 +1067,49 @@ function drawSubs(x, W, H, L, t) {
     }
   });
 }
+function gifRR(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
+function fitFont(x, text, family, maxW, maxSize) { x.font = '10px ' + family; const w = x.measureText(text).width; return Math.max(8, Math.min(maxSize, Math.floor(maxW / Math.max(1, w) * 10))); }
+function drawTicket(x, W, H, k, num) {
+  const flash = k % 2 === 0;
+  x.fillStyle = '#1d2026'; x.fillRect(0, 0, W, H);
+  x.save(); x.translate(W / 2, H / 2); x.rotate(-0.025);
+  const tw = W * 0.86, th = H * 0.88, tx = -tw / 2, ty = -th / 2;
+  x.fillStyle = flash ? '#ff2a2a' : '#ffd400'; gifRR(x, tx - 5, ty - 5, tw + 10, th + 10, 10); x.fill();
+  x.fillStyle = '#f7f3e3'; gifRR(x, tx, ty, tw, th, 7); x.fill();
+  const hh = th * 0.17; x.fillStyle = '#c4161c'; gifRR(x, tx, ty, tw, hh, 7); x.fill(); x.fillRect(tx, ty + hh - 8, tw, 8);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  let f = fitFont(x, 'FACE ME ENFORCEMENT', 'Anton, Impact, sans-serif', tw * 0.9, hh * 0.7);
+  x.font = f + 'px Anton, Impact, sans-serif'; x.fillStyle = '#fff'; x.fillText('FACE ME ENFORCEMENT', 0, ty + hh / 2 + 1);
+  const mono = '"Courier New", Courier, monospace';
+  x.fillStyle = '#222'; x.font = 'bold ' + Math.round(th * 0.085) + 'px ' + mono;
+  x.fillText('CITATION  No. ' + num, 0, ty + hh + th * 0.09);
+  x.fillStyle = '#9a9488'; x.fillRect(tx + tw * 0.06, ty + hh + th * 0.155, tw * 0.88, 1.5);
+  const items = ['IGNORED A VIDEO', 'TYPED INSTEAD OF TALKING', 'AVOIDED EYE CONTACT'];
+  const lineH = th * 0.12, bx = tx + tw * 0.08, box = lineH * 0.6;
+  x.textAlign = 'left';
+  f = Math.min(Math.round(th * 0.1), fitFont(x, 'TYPED INSTEAD OF TALKING', 'Anton, Impact, sans-serif', tw * 0.7, 60));
+  items.forEach((it, i) => {
+    const cy = ty + hh + th * 0.25 + i * lineH;
+    x.strokeStyle = '#222'; x.lineWidth = 2; x.strokeRect(bx, cy - box / 2, box, box);
+    x.strokeStyle = '#c4161c'; x.lineWidth = 3; x.lineCap = 'round'; x.beginPath(); x.moveTo(bx + box * 0.15, cy); x.lineTo(bx + box * 0.42, cy + box * 0.32); x.lineTo(bx + box * 1.05, cy - box * 0.55); x.stroke();
+    x.fillStyle = '#222'; x.font = f + 'px Anton, Impact, sans-serif'; x.fillText(it, bx + box * 1.6, cy + 1);
+  });
+  x.restore();
+  x.save(); x.translate(W * 0.5, H * 0.79); x.rotate(-0.09); const sc = flash ? 1.06 : 1; x.scale(sc, sc);
+  const stw = W * 0.74, sth = H * 0.14;
+  x.strokeStyle = 'rgba(200,16,22,0.95)'; x.lineWidth = 4; gifRR(x, -stw / 2, -sth / 2, stw, sth, 6); x.stroke();
+  x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = 'rgba(200,16,22,0.95)';
+  x.font = fitFont(x, 'PENALTY: WATCH THE VIDEO', 'Anton, Impact, sans-serif', stw * 0.9, sth * 0.7) + 'px Anton, Impact, sans-serif';
+  x.fillText('PENALTY: WATCH THE VIDEO', 0, 1); x.restore();
+}
+function drawStrip(x, W, H, k) {
+  const on = k % 2 === 0, sh = Math.round(H * 0.105), txt = '⚠ YOU ARE READING SUBTITLES INSTEAD OF WATCHING ⚠';
+  x.fillStyle = on ? '#d0021b' : '#ffd400'; x.fillRect(0, 0, W, sh);
+  x.fillStyle = on ? '#ffd400' : '#d0021b'; x.fillRect(0, sh, W, 2);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = fitFont(x, txt, 'Anton, Impact, sans-serif', W * 0.95, sh * 0.72) + 'px Anton, Impact, sans-serif';
+  x.fillStyle = on ? '#fff' : '#1a1a1a'; x.fillText(txt, W / 2, sh / 2 + 1);
+}
 async function buildGif(st, words) {
   const G = st.gif; if (!G || !G.frames.length) return null;
   const E = await import(new URL('vendor/gifenc.esm.js', location.href).href);
@@ -1076,10 +1119,13 @@ async function buildGif(st, words) {
   const ws = words.map(w => ({ text: (S.bleepOn && isSwear(w.text)) ? maskWord(w.text) : w.text, s: w.ws + off, e: w.we + off }));
   const L = layoutPhrases(ws, x, W);
   const frames = G.frames.slice().sort((a, b) => a.t - b.t), gif = E.GIFEncoder();
+  const num = String(Math.floor(100000 + Math.random() * 900000));
   const put = (delay) => { const d = x.getImageData(0, 0, W, H).data, pal = E.quantize(d, 96), idx = E.applyPalette(d, pal); gif.writeFrame(idx, W, H, { palette: pal, delay }); };
+  for (let k = 0; k < 6; k++) { drawTicket(x, W, H, k, num); put(Math.round(1000 / GIF_FPS)); }
   for (let i = 0; i < frames.length; i++) {
     const bmp = await createImageBitmap(frames[i].b); x.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close();
     drawSubs(x, W, H, L, frames[i].t + 0.5 / GIF_FPS);
+    drawStrip(x, W, H, i);
     put(Math.round(1000 / GIF_FPS));
     if (i % 6 === 0) { $('scanFill').style.width = Math.round(i / frames.length * 100) + '%'; await new Promise(r => setTimeout(r, 0)); }
   }
@@ -1387,6 +1433,7 @@ setShyUI();
 if (S.shy) { $('shyBtn').classList.add('loading'); loadShy().then(ok => { $('shyBtn').classList.remove('loading'); if (!ok) { S.shy = false; setShyUI(); } }); }
 resetMeter();
 startCamera();
+
 
 
 
