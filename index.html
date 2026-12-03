@@ -2168,11 +2168,11 @@ const shareText = ig => {
   if (ig === 'x') return pre + SHARE_LINES[Math.random() * SHARE_LINES.length | 0] + '\n↩ reply with your face: ' + shareLink(ig);
   return pre + SHARE_LINES[Math.random() * SHARE_LINES.length | 0] + ' · ' + lk('↩ reply with your face');
 };
-// Discord links play the cartoon series: each Discord share moves this phone on to the next episode (e/N/), looping.
+// Discord links play a random cartoon episode (e/N/), never the same one twice in a row.
 // Add an episode = drop strips/discord/epN.gif + e/N/index.html, then bump EPISODES. Instagram keeps its own pages (i/).
-const EPISODES = 1;
+const EPISODES = 4;
 let shareEp = 0;
-const nextEpisode = () => { let n = 0; try { n = +localStorage.getItem('fmEp') || 0; localStorage.setItem('fmEp', n + 1); } catch (e) {} return n % EPISODES + 1; };
+const nextEpisode = () => { let last = 0; try { last = +localStorage.getItem('fmEpLast') || 0; } catch (e) {} let n; do { n = 1 + Math.floor(Math.random() * EPISODES); } while (n === last && EPISODES > 1); try { localStorage.setItem('fmEpLast', n); } catch (e) {} return n; };
 const shareLink = ig => siteLink() + (ig ? 'i/' + (1 + Math.floor(Math.random() * 5)) : 'e/' + (shareEp || 1)) + '/' + (S.chainEnc ? '#c=' + S.chainEnc : '');
 $('shareBtn').addEventListener('click', () => shareTo(false));
 $('igBtn').addEventListener('click', () => shareTo(true));
