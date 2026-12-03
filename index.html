@@ -443,7 +443,7 @@ $('shyBtn').addEventListener('click', async () => {
 });
 
 /* ---------- thumbnails (first frame = Discord preview) ---------- */
-const THUMB = 0.4;
+const THUMB = 0.6;
 const THUMBS = [['title', 1], ['youtuber', 1], ['mystery', 3], ['news', 1], ['call', 1], ['wanted', 1]];
 const snap = document.createElement('canvas'), sg = snap.getContext('2d');
 function takeSnap() { snap.width = cv.width; snap.height = cv.height; sg.drawImage(cv, 0, 0); }
@@ -531,17 +531,10 @@ function drawThumb() {
       rr(-6 * U, -2 * U, 12 * U, 4 * U, 2 * U); g.fill(); g.restore();
     }
   } else if (k === 'thisyou') {
-    g.fillStyle = '#2c3540'; g.fillRect(0, 0, W, H);
-    const c = S.ev.cv, maxW = W * 0.6, maxH = H * 0.6, kk = Math.min(maxW / c.width, maxH / c.height), mw = c.width * kk, mh = c.height * kk;
-    const mx = 5 * U + (maxW - mw) / 2, my = (H * 0.72 - mh) / 2 + 4 * U;
-    g.drawImage(c, mx, my, mw, mh); g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(mx, my, mw, mh);
-    const lr = Math.max(8 * U, Math.min(mw, mh) * 0.38), lx = mx + mw * 0.55, ly = my + mh * 0.5;
-    g.beginPath(); g.arc(lx, ly, lr, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 3 * U; g.stroke();
-    g.beginPath(); g.moveTo(lx + lr * 0.7, ly + lr * 0.7); g.lineTo(lx + lr * 1.35, ly + lr * 1.35); g.strokeStyle = '#000'; g.lineWidth = 5 * U; g.stroke();
-    const fr = Math.min(W * 0.17, H * 0.24), fx = W - fr - 6 * U, fy = H * 0.38;
-    g.save(); g.beginPath(); g.arc(fx, fy, fr, 0, 7); g.clip(); snapInto(fx - fr, fy - fr, fr * 2, fr * 2, 1.4); g.restore();
-    g.beginPath(); g.arc(fx, fy, fr, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 2.5 * U; g.stroke();
-    tw('THIS YOU?', W / 2, H * 0.86, 26 * U);
+    g.fillStyle = '#111'; g.fillRect(0, 0, W, H);
+    const c = S.ev.cv, kk = Math.min((W - 8 * U) / c.width, (H * 0.74) / c.height), mw = c.width * kk, mh = c.height * kk;
+    g.imageSmoothingQuality = 'high'; g.drawImage(c, (W - mw) / 2, Math.max(4 * U, (H * 0.76 - mh) / 2), mw, mh);
+    tw('THIS YOU?', W / 2, H * 0.87, 30 * U);
   } else if (k === 'wanted') {
     g.fillStyle = '#e8d3a2'; g.fillRect(0, 0, W, H);
     g.strokeStyle = '#7a5a2c'; g.lineWidth = 2 * U; g.strokeRect(4 * U, 4 * U, W - 8 * U, H - 8 * U);
@@ -873,7 +866,7 @@ async function startWC() {
 }
 function pushFrame(now) {
   const st = S.wc; if (!st || st.failed || st.closing) return;
-  const hot = evidenceHot(now);
+  const hot = evidenceHot(now) || (S.thumbUntil && now < S.thumbUntil + 120);
   let key = st.frames % (FPS * 5) === 0;
   if (hot !== st.hot) { st.hot = hot; try { st.venc.configure(st.vcfg(hot ? HIGH_BPS : LOW_BPS)); } catch (e) {} key = true; }
   if (st.venc.encodeQueueSize > 8) return;
@@ -1116,6 +1109,7 @@ setShyUI();
 if (S.shy) { $('shyBtn').classList.add('loading'); loadShy().then(ok => { $('shyBtn').classList.remove('loading'); if (!ok) { S.shy = false; setShyUI(); } }); }
 resetMeter();
 startCamera();
+
 
 
 
