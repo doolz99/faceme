@@ -1900,8 +1900,12 @@ const shareText = ig => {
   if (S.replyTo) { const h = S.round ? S.round.h : 1; return pre + '↩ reply #' + (roundNo(S.replyTo) + 1) + ' · ' + HEAT_E[h - 1] + ' ' + HEAT_W[h - 1] + '\n' + lk('see the chain + reply with your face'); }
   return pre + SHARE_LINES[Math.random() * SHARE_LINES.length | 0] + ' · ' + lk('↩ reply with your face');
 };
-// Discord shows the wide strip GIF; Instagram crops previews to 1.91:1, so it gets its own pages
-const shareLink = ig => siteLink() + (ig ? 'i/' : S.replyTo ? 'c/' : 'v/') + (1 + Math.floor(Math.random() * 5)) + '/' + (S.chainEnc ? '#c=' + S.chainEnc : '');
+// Discord links play the cartoon series: each Discord share moves this phone on to the next episode (e/N/), looping.
+// Add an episode = drop strips/discord/epN.gif + e/N/index.html, then bump EPISODES. Instagram keeps its own pages (i/).
+const EPISODES = 1;
+let shareEp = 0;
+const nextEpisode = () => { let n = 0; try { n = +localStorage.getItem('fmEp') || 0; localStorage.setItem('fmEp', n + 1); } catch (e) {} return n % EPISODES + 1; };
+const shareLink = ig => siteLink() + (ig ? 'i/' + (1 + Math.floor(Math.random() * 5)) : 'e/' + (shareEp || 1)) + '/' + (S.chainEnc ? '#c=' + S.chainEnc : '');
 $('shareBtn').addEventListener('click', () => shareTo(false));
 $('igBtn').addEventListener('click', () => shareTo(true));
 async function shareTo(ig) {
@@ -1909,6 +1913,7 @@ async function shareTo(ig) {
   const file = new File([r.blob], r.name, { type: r.type });
   let files = [file];
   if (r.gif) { const gf = new File([r.gif.blob], r.gif.name, { type: 'image/gif' }); try { if (navigator.canShare({ files: [file, gf] })) files = [file, gf]; } catch (e) {} }
+  if (!ig) shareEp = nextEpisode();
   try { await navigator.share({ files, text: shareText(ig) }); }
   catch (e) {
     if (e && e.name === 'AbortError') return;
