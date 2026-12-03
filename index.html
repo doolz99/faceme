@@ -598,32 +598,51 @@ function looksLikeMessage(c) {
   x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, w, h);
   const a = x.getImageData(0, 0, w, h).data, n = w * h;
   const dist = (r, g2, b, q) => Math.hypot(r - q[0], g2 - q[1], b - q[2]);
+  // 1. background must be a Discord theme colour (desktop + mobile, dark/AMOLED/light)
   const counts = new Map();
   for (let i = 0; i < a.length; i += 4) { const key = (a[i] >> 3) << 10 | (a[i + 1] >> 3) << 5 | (a[i + 2] >> 3); counts.set(key, (counts.get(key) || 0) + 1); }
   const sorted = [...counts.entries()].sort((p, q) => q[1] - p[1]);
   const domShare = sorted[0][1] / n, top12 = sorted.slice(0, 12).reduce((s, e) => s + e[1], 0) / n;
   const dk = sorted[0][0], bg = [(dk >> 10) * 8 + 4, ((dk >> 5) & 31) * 8 + 4, (dk & 31) * 8 + 4];
-  const DARK_BG = [[49, 51, 56], [43, 45, 49], [30, 31, 34], [54, 57, 63], [47, 49, 54], [32, 34, 37], [24, 25, 28], [17, 18, 20], [0, 0, 0]];
-  const LIGHT_BG = [[255, 255, 255], [242, 243, 245], [235, 237, 239], [227, 229, 232]];
+  const DARK_BG = [[49, 51, 56], [43, 45, 49], [30, 31, 34], [26, 26, 30], [54, 57, 63], [47, 49, 54], [32, 34, 37], [24, 25, 28], [17, 18, 20], [0, 0, 0]];
+  const LIGHT_BG = [[255, 255, 255], [242, 243, 245], [235, 237, 239], [227, 229, 232], [251, 251, 251]];
   const dDark = Math.min(...DARK_BG.map(q => dist(bg[0], bg[1], bg[2], q))), dLight = Math.min(...LIGHT_BG.map(q => dist(bg[0], bg[1], bg[2], q)));
   if (Math.min(dDark, dLight) > 16 || domShare < 0.3 || top12 < 0.55) return false;
   const dark = dDark <= dLight;
-  // Discord body-text greys (not pure white / pure black like meme text)
-  const TEXT = dark ? [[219, 222, 225], [220, 221, 222], [181, 186, 193], [148, 155, 164], [210, 213, 217]]
-                    : [[49, 51, 56], [46, 51, 56], [55, 57, 62], [92, 94, 102], [78, 80, 88]];
+  // 2. main text colour must be a Discord text colour
+  const TEXT = dark ? [[219, 222, 225], [220, 221, 222], [242, 243, 245], [251, 251, 251], [181, 186, 193], [148, 155, 164], [210, 213, 217]]
+                    : [[49, 51, 56], [46, 51, 56], [6, 6, 7], [55, 57, 62], [92, 94, 102], [78, 80, 88], [20, 20, 22]];
   const bgL = bg[0] * 0.3 + bg[1] * 0.59 + bg[2] * 0.11;
-  let ink = 0; const grey = new Map();
-  for (let i = 0; i < a.length; i += 4) {
-    const r = a[i], g2 = a[i + 1], b = a[i + 2], l = r * 0.3 + g2 * 0.59 + b * 0.11;
+  let ink = 0; const grey = new Map(), rowInk = new Uint16Array(h), rowFirst = new Int16Array(h).fill(-1), rowLast = new Int16Array(h).fill(-1);
+  for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+    const i = (y * w + xx) * 4, r = a[i], g2 = a[i + 1], b = a[i + 2], l = r * 0.3 + g2 * 0.59 + b * 0.11;
     if (Math.abs(l - bgL) < 45) continue;
-    ink++;
+    ink++; if (xx >= w * 0.12) { rowInk[y]++; if (rowFirst[y] < 0) rowFirst[y] = xx; rowLast[y] = xx; }
     if (Math.max(r, g2, b) - Math.min(r, g2, b) < 24) { const k = (r >> 2) << 12 | (g2 >> 2) << 6 | (b >> 2); grey.set(k, (grey.get(k) || 0) + 1); }
   }
   const inkFrac = ink / n;
   if (inkFrac < 0.004 || inkFrac > 0.5 || !grey.size) return false;
-  // the most common text-ish grey must be one of Discord's text colours
-  const top = [...grey.entries()].sort((p, q) => q[1] - p[1]).slice(0, 1);
-  return top.some(([k]) => { const r = (k >> 12) * 4 + 2, g2 = ((k >> 6) & 63) * 4 + 2, b = (k & 63) * 4 + 2; return TEXT.some(q => dist(r, g2, b, q) < 14); });
+  const [mk] = [...grey.entries()].sort((p, q) => q[1] - p[1])[0];
+  const mc = [(mk >> 12) * 4 + 2, ((mk >> 6) & 63) * 4 + 2, (mk & 63) * 4 + 2];
+  if (!TEXT.some(q => dist(mc[0], mc[1], mc[2], q) < 16)) return false;
+  // 3. layout: Discord text is smallish and left-aligned; memes are big and centred
+  const bands = []; let cur = null;
+  for (let y = 0; y < h; y++) {
+    if (rowInk[y] > w * 0.01) { if (!cur) cur = { y0: y, first: w, last: 0 }; cur.first = Math.min(cur.first, rowFirst[y]); cur.last = Math.max(cur.last, rowLast[y]); cur.y1 = y; }
+    else if (cur) { bands.push(cur); cur = null; }
+  }
+  if (cur) bands.push(cur);
+  if (!bands.length) return false;
+  const centred = bands.filter(b => Math.abs((b.first + b.last) / 2 - w / 2) <= w * 0.025).length / bands.length;
+  const starts = bands.map(b => b.first).sort((p, q) => p - q);
+  let aligned = 0;
+  for (const s0 of starts) aligned = Math.max(aligned, starts.filter(s => Math.abs(s - s0) <= w * 0.012).length);
+  aligned /= bands.length;
+  const heights = bands.map(b => b.y1 - b.y0 + 1).sort((p, q) => p - q), medH = heights[heights.length >> 1] / w;
+  if (bands.length >= 2 && centred >= 0.7 && aligned < 0.7) return false;
+  if (bands.length <= 2 && medH >= 0.09 && centred >= 0.5) return false;
+  if (medH >= 0.14) return false;
+  return true;
 }
 function setEvUI() { $('evBtn').classList.toggle('on', !!S.ev); }
 $('evBtn').addEventListener('click', () => { if (S.recorder) return; if (S.ev && S.ev.src) openEv(S.ev.src); else $('evFile').click(); });
