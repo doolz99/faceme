@@ -89,6 +89,8 @@ button:disabled{cursor:default;opacity:.55}
 .size{text-align:center;font-size:36px;font-weight:700;color:#2f6f14;font-variant-numeric:tabular-nums}
 .size.over{color:#a12a2a}
 .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#resRow{grid-template-columns:repeat(4,minmax(0,1fr))}
+.gbtn.ig{background:linear-gradient(45deg,#f9a33a,#e1306c 45%,#a033ff);border-color:#8a2be2}
 .row.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 
 .offscreen{position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
@@ -135,6 +137,7 @@ button:disabled{cursor:default;opacity:.55}
       <div class="bleeps" id="bleepBox" hidden></div>
       <div class="row" id="resRow">
         <button class="gbtn blue" id="shareBtn" aria-label="Share to Discord"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg></button>
+        <button class="gbtn ig" id="igBtn" aria-label="Share to Instagram"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="0.6" fill="#fff"/></svg></button>
         <button class="gbtn grey" id="dlBtn" aria-label="Download video"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 20h16"/></svg></button>
         <button class="gbtn grey" id="againBtn" aria-label="Record another"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
       </div>
@@ -1366,8 +1369,8 @@ function showResult(blob, type) {
   $('outSize').classList.toggle('over', blob.size > CAP);
   let canShare = false;
   try { canShare = !!(navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type })] })); } catch (e) {}
-  $('shareBtn').hidden = !canShare;
-  $('resRow').classList.toggle('two', !canShare);
+  $('shareBtn').hidden = !canShare; $('igBtn').hidden = !canShare;
+  $('resRow').style.gridTemplateColumns = canShare ? '' : 'repeat(2,minmax(0,1fr))';
   $('dlBtn').className = 'gbtn ' + (canShare ? 'grey' : 'blue');
   $('studio').hidden = true; $('result').hidden = false;
 }
@@ -1381,19 +1384,22 @@ function setGif(blob) {
 }
 const siteLink = () => /^https?:$/.test(location.protocol) ? location.origin + location.pathname.replace(/index\.html$/, '') : 'https://doolz99.github.io/faceme/';
 const SHARE_LINES = ['face me', 'watch with sound 🔊', 'I said what I said', 'no thoughts, just face', 'stop typing. face me', 'sound on 🔊'];
-const shareText = () => (S.recLink ? '↪ ' + S.recLink + '\n' : '') + SHARE_LINES[Math.random() * SHARE_LINES.length | 0] + ' → ' + shareLink();
-const shareLink = () => siteLink() + 'v/' + (1 + Math.floor(Math.random() * 5)) + '/';
-$('shareBtn').addEventListener('click', async () => {
+const shareText = ig => (S.recLink ? '↪ ' + S.recLink + '\n' : '') + SHARE_LINES[Math.random() * SHARE_LINES.length | 0] + ' → ' + shareLink(ig);
+// Discord shows the wide strip GIF; Instagram crops previews to 1.91:1, so it gets its own pages
+const shareLink = ig => siteLink() + (ig ? 'i/' : 'v/') + (1 + Math.floor(Math.random() * 5)) + '/';
+$('shareBtn').addEventListener('click', () => shareTo(false));
+$('igBtn').addEventListener('click', () => shareTo(true));
+async function shareTo(ig) {
   const r = S.result; if (!r) return;
   const file = new File([r.blob], r.name, { type: r.type });
   let files = [file];
   if (r.gif) { const gf = new File([r.gif.blob], r.gif.name, { type: 'image/gif' }); try { if (navigator.canShare({ files: [file, gf] })) files = [file, gf]; } catch (e) {} }
-  try { await navigator.share({ files, text: shareText() }); }
+  try { await navigator.share({ files, text: shareText(ig) }); }
   catch (e) {
     if (e && e.name === 'AbortError') return;
     try { await navigator.share({ files: [file] }); } catch (e2) { if (!e2 || e2.name !== 'AbortError') download(); }
   }
-});
+}
 function download() {
   const r = S.result; if (!r) return;
   const save = (url, name) => { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
