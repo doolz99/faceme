@@ -1250,10 +1250,11 @@ function pushFrame(now) {
   try { st.venc.encode(f, { keyFrame: key }); } catch (e) { st.failed = true; }
   f.close(); st.frames++;
 }
-function muxAll(st, bleeps) {
+function muxAll(st, bleeps, vlist) {
+  const V = vlist || st.v;
   const target = new WebMMuxer.ArrayBufferTarget();
   const mux = new WebMMuxer.Muxer({ target, video: { codec: 'V_VP8', width: st.W, height: st.H, frameRate: FPS }, audio: (st.audioCfg && st.a.length) ? st.audioCfg : undefined, firstTimestampBehavior: 'offset' });
-  const V0 = st.v.length ? st.v[0][0].timestamp : 0, A0 = st.a.length ? st.a[0][0].timestamp : 0;
+  const V0 = V.length ? V[0][0].timestamp : 0, A0 = st.a.length ? st.a[0][0].timestamp : 0;
   let bk = 0;
   const on = (bleeps || []).filter(b => b.on), pk = st.bleepPk || [];
   const aList = st.a.map(([ch, meta]) => {
@@ -1265,9 +1266,9 @@ function muxAll(st, bleeps) {
   });
   let i = 0, j = 0;
   const useA = !!(st.audioCfg && st.a.length);
-  while (i < st.v.length || (useA && j < aList.length)) {
-    const tv = i < st.v.length ? st.v[i][0].timestamp - V0 : Infinity, ta = (useA && j < aList.length) ? aList[j][0].timestamp - A0 : Infinity;
-    if (tv <= ta) { mux.addVideoChunk(st.v[i][0], st.v[i][1]); i++; } else { mux.addAudioChunk(aList[j][0], aList[j][1]); j++; }
+  while (i < V.length || (useA && j < aList.length)) {
+    const tv = i < V.length ? V[i][0].timestamp - V0 : Infinity, ta = (useA && j < aList.length) ? aList[j][0].timestamp - A0 : Infinity;
+    if (tv <= ta) { mux.addVideoChunk(V[i][0], V[i][1]); i++; } else { mux.addAudioChunk(aList[j][0], aList[j][1]); j++; }
   }
   mux.finalize();
   return new Blob([target.buffer], { type: 'video/webm' });
@@ -1295,7 +1296,9 @@ async function finishWC() {
         if (S.bleepOn) {
           bleeps = swearsFrom(st, words);
           if (bleeps.length && st.encCfg) st.bleepPk = await makeBleepPackets(st.encCfg);
+          if (bleeps.length) { $('scanText').textContent = 'Covering mouths…'; try { st.vCens = await censorVideo(st, bleeps); } catch (e) { console.error(e); } }
         } else bleeps = null;
+        st.gifBleeps = bleeps;
         if (S.subsOn && st.gif) { $('scanText').textContent = 'Making subtitled GIF…'; $('scanFill').style.width = '0%'; try { st.gifBlob = await buildGif(st, words); } catch (e) { console.error(e); } }
         if (st.mic.len >= st.mic.max) toast('Only the first ' + (BLEEP_MAX_SEC / 60) + ' min were scanned');
       }
@@ -1303,7 +1306,7 @@ async function finishWC() {
     showScan(false);
   }
   let blob = null;
-  try { blob = muxAll(st, bleeps); } catch (e) { console.error(e); }
+  try { blob = muxAll(st, bleeps, st.vCens); } catch (e) { console.error(e); }
   if (!blob || blob.size < 1000) { resetMeter(); toast('Recording failed'); return; }
   S.lastWC = st; S.bleeps = bleeps;
   showResult(blob, 'video/webm');
@@ -1375,6 +1378,64 @@ async function transcribe(st) {
 function swearsFrom(st, words) {
   const m = st.mic;
   return words.filter(w => isSwear(w.text)).map(w => ({ word: w.text, at: w.ws, s: m.ac0 + w.ws - st.destAc - 0.15, e: m.ac0 + w.we - st.destAc + 0.12, on: true }));
+}
+
+/* ---------- censor bar: black bar over the mouth while a bleep plays ---------- */
+let MOUTH = null;   // smoothed mouth position between frames
+function resetMouth() { MOUTH = null; }
+function drawMouthBar(x, src) {
+  const W = src.width, H = src.height; let f = null;
+  if (S.det) {
+    try {
+      const ts = Math.max(performance.now(), (S.lastDetTs || 0) + 1); S.lastDetTs = ts;
+      const d = (S.det.detectForVideo(src, ts).detections || [])[0];
+      if (d && d.keypoints && d.keypoints.length >= 4) {
+        let a = d.keypoints[0], b = d.keypoints[1]; const m = d.keypoints[3];
+        if (b.x < a.x) [a, b] = [b, a];
+        const ax = a.x * W, ay = a.y * H, bx = b.x * W, by = b.y * H;
+        f = { x: m.x * W, y: m.y * H, ang: Math.atan2(by - ay, bx - ax), dd: Math.hypot(bx - ax, by - ay) };
+      }
+    } catch (e) {}
+  }
+  if (f) MOUTH = MOUTH ? { x: lerp(MOUTH.x, f.x, .6), y: lerp(MOUTH.y, f.y, .6), ang: lerp(MOUTH.ang, f.ang, .6), dd: lerp(MOUTH.dd, f.dd, .6) } : f;
+  const p = MOUTH || { x: W / 2, y: H * 0.6, ang: 0, dd: W * 0.17 };
+  x.save(); x.translate(p.x, p.y); x.rotate(p.ang); x.fillStyle = '#000';
+  x.fillRect(-p.dd * 1.05, -p.dd * 0.32, p.dd * 2.1, p.dd * 0.64); x.restore();
+}
+async function censorVideo(st, bleeps) {
+  const on = (bleeps || []).filter(b => b.on);
+  if (!on.length || !window.VideoDecoder || !st.v.length) return st.v;
+  const key = on.map(b => b.at).join(',');
+  st.censCache = st.censCache || {}; if (st.censCache[key]) return st.censCache[key];
+  try { await loadShy(); } catch (e) {}
+  const V0 = st.v[0][0].timestamp, hit = ts => { const r = (ts - V0) / 1e6; return on.some(b => r >= b.s - 0.05 && r <= b.e + 0.05); };
+  const gops = []; let cur = null;
+  st.v.forEach(([ch], i) => { if (!cur || ch.type === 'key') { cur = { a: i, b: i }; gops.push(cur); } else cur.b = i; });
+  const out = st.v.slice(), cc = document.createElement('canvas'); cc.width = st.W; cc.height = st.H;
+  const cx = cc.getContext('2d', { willReadFrequently: true });
+  for (const gp of gops) {
+    let any = false; for (let i = gp.a; i <= gp.b; i++) if (hit(st.v[i][0].timestamp)) { any = true; break; }
+    if (!any) continue;
+    const got = []; let err = null, first = true; resetMouth();
+    const enc = new VideoEncoder({ output: (ch, meta) => got.push(ch), error: e => { err = e; } });
+    enc.configure({ codec: 'vp8', width: st.W, height: st.H, bitrate: 160000, bitrateMode: 'constant', framerate: FPS });
+    const dec = new VideoDecoder({ output: fr => {
+      try { cx.drawImage(fr, 0, 0, st.W, st.H); const ts = fr.timestamp, du = fr.duration || Math.round(1e6 / FPS); fr.close();
+        if (hit(ts)) drawMouthBar(cx, cc);
+        const vf = new VideoFrame(cc, { timestamp: ts, duration: du }); enc.encode(vf, { keyFrame: first }); first = false; vf.close(); }
+      catch (e) { err = e; try { fr.close(); } catch (e2) {} }
+    }, error: e => { err = e; } });
+    try {
+      dec.configure({ codec: 'vp8', codedWidth: st.W, codedHeight: st.H });
+      for (let i = gp.a; i <= gp.b; i++) dec.decode(st.v[i][0]);
+      await dec.flush(); await enc.flush();
+    } catch (e) { err = e; }
+    try { dec.close(); } catch (e) {} try { enc.close(); } catch (e) {}
+    if (err || got.length !== gp.b - gp.a + 1) { console.warn('censor bar skipped for a segment', err); continue; }
+    for (let k = 0; k < got.length; k++) out[gp.a + k] = [got[k], st.v[gp.a + k][1]];
+  }
+  st.censCache[key] = out;
+  return out;
 }
 
 /* ---------- subtitled GIF (4 fps) ---------- */
@@ -1464,7 +1525,7 @@ async function buildGif(st, words) {
   const x = c.getContext('2d', { willReadFrequently: true });
   const off = (st.mic.pn0 - st.recStart) / 1000;
   const ws = words.map(w => ({ text: (S.bleepOn && isSwear(w.text)) ? maskWord(w.text) : w.text, s: w.ws + off, e: w.we + off }));
-  const L = layoutPhrases(ws, x, W);
+  const L = layoutPhrases(ws, x, W); resetMouth(); if ((st.gifBleeps || []).length) { try { await loadShy(); } catch (e) {} }
   const frames = G.frames.slice().sort((a, b) => a.t - b.t), gif = E.GIFEncoder();
   const num = String(Math.floor(100000 + Math.random() * 900000)), FD = Math.round(1000 / GIF_FPS);
   const render = async (i) => {
@@ -1472,6 +1533,7 @@ async function buildGif(st, words) {
     const f = frames[i - 6];
     if (!f) { x.fillStyle = '#111'; x.fillRect(0, 0, W, H); wordOn(x, 'WATCH THE VIDEO', W / 2, H * 0.42, W * 0.1); wordOn(x, 'FOR THE REST 👇', W / 2, H * 0.6, W * 0.1); drawStrip(x, W, H, i); return; }
     const bmp = await createImageBitmap(f.b); x.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close();
+    if ((st.gifBleeps || []).some(b => b.on && f.t >= b.s - 0.12 && f.t <= b.e + 0.12)) drawMouthBar(x, c);
     drawSubs(x, W, H, L, f.t + 0.5 / GIF_FPS); drawStrip(x, W, H, i);
   };
   const total = 6 + frames.length + (G.truncated ? 1 : 0);
@@ -1531,7 +1593,7 @@ function renderBleeps() {
     c.setAttribute('aria-label', (b.on ? 'Bleeped' : 'Not bleeped') + ' at ' + fmt(b.at) + '. Tap to toggle.');
     c.addEventListener('click', () => {
       b.on = !b.on;
-      try { const blob = muxAll(S.lastWC, S.bleeps); showResult(blob, 'video/webm'); setGif(S.lastWC.gifBlob); renderBleeps(); } catch (e) { console.error(e); }
+      (async () => { try { const st = S.lastWC, vl = await censorVideo(st, S.bleeps); const blob = muxAll(st, S.bleeps, vl); showResult(blob, 'video/webm'); setGif(st.gifBlob); renderBleeps(); prepareRound(st); } catch (e) { console.error(e); } })();
     });
     box.appendChild(c);
   });
