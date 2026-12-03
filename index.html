@@ -48,6 +48,12 @@ button:disabled{cursor:default;opacity:.55}
 #cropCv{width:100%;max-height:58vh;object-fit:contain;touch-action:none;border-radius:6px;background:#111;display:block;cursor:crosshair}
 .mcard input{height:46px;border:1px solid #c5d3df;border-radius:8px;padding:0 12px;font-size:16px;font-family:inherit;width:100%}
 #capIn{font-family:Anton,Impact,sans-serif;font-size:22px;text-transform:uppercase;letter-spacing:1px}
+#bleepBtn{left:78px;padding:0 10px;font-family:Anton,Impact,sans-serif;font-size:16px;letter-spacing:1px}
+#bleepBtn[aria-pressed="true"]{border-color:#8f1418;background:linear-gradient(#ff8a8a,#e8383d 50%,#cf2329 51%,#e0353a)}
+#bleepBtn.loading{animation:pulse .8s ease-in-out infinite}
+.bleeps{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;font-weight:700;color:#5a6b7a}
+.chip{height:36px;padding:0 12px;border-radius:18px;border:1px solid #c5d3df;background:linear-gradient(#fff,#eef2f5);font-weight:700;font-size:14px;color:#a12a2a;font-variant-numeric:tabular-nums}
+.chip[aria-pressed="false"]{color:#8a97a3;text-decoration:line-through;background:#f2f4f6}
 .err{min-height:20px;text-align:center;font-weight:700;color:#a12a2a}
 #shyBtn{left:8px;padding:0 12px;font-family:Anton,Impact,sans-serif;font-size:18px;letter-spacing:1px}
 #shyBtn[aria-pressed="true"]{border-color:#8f1450;background:linear-gradient(#ffa3c8,#ff5c9a 50%,#e8407f 51%,#ff6fa5);text-shadow:0 -1px 0 rgba(0,0,0,.3)}
@@ -97,6 +103,7 @@ button:disabled{cursor:default;opacity:.55}
         <canvas id="out" width="176" height="144" aria-label="Your video"></canvas>
         <div class="rec-pill" aria-live="polite"><i></i><span id="recTime">0:00</span></div>
         <button class="ibtn" id="shyBtn" aria-pressed="false" aria-label="Shy mode: hide your eyes">SHY</button>
+        <button class="ibtn" id="bleepBtn" aria-pressed="false" aria-label="Auto-bleep swear words" hidden>#!@</button>
         <button class="ibtn" id="flipBtn" aria-label="Flip camera">
           <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5.2-2"/><path d="M15 13a3 3 0 0 1-5.2 2"/></svg>
         </button>
@@ -120,6 +127,7 @@ button:disabled{cursor:default;opacity:.55}
     <div class="result" id="result" hidden style="display:flex;flex-direction:column;gap:14px">
       <video id="outVideo" controls playsinline></video>
       <div class="size" id="outSize">0.00 MB</div>
+      <div class="bleeps" id="bleepBox" hidden></div>
       <div class="row" id="resRow">
         <button class="gbtn blue" id="shareBtn" aria-label="Share to Discord"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg></button>
         <button class="gbtn grey" id="dlBtn" aria-label="Download video"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 20h16"/></svg></button>
@@ -147,6 +155,13 @@ button:disabled{cursor:default;opacity:.55}
         <button class="gbtn grey" id="capClear" aria-label="Clear text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         <button class="gbtn green" id="capOk" aria-label="Save text"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></button>
       </div>
+    </div>
+  </div>
+  <div class="modal" id="scanModal" hidden>
+    <div class="mcard" style="align-items:center;text-align:center">
+      <div style="font-size:44px" aria-hidden="true">🤬</div>
+      <div id="scanText" style="font-weight:700;font-size:18px;color:#1f4f7a">Scanning for swears…</div>
+      <div class="bar" style="width:100%"><div class="fill" id="scanFill"></div></div>
     </div>
   </div>
   <input type="file" id="evFile" accept="image/*" hidden>
@@ -836,43 +851,35 @@ function composeOut(now) {
 function evidenceHot(now) { const el = evEl(now); return el !== null && el >= -0.05 && el < S.evPlan.full + 0.45; }
 async function startWC() {
   if (!WC_OK) return false;
-  const W = cv.width * OUT_SCALE, H = cv.height * OUT_SCALE;
+  const W = cv.width, H = cv.height;
   const vcfg = bps => ({ codec: 'vp8', width: W, height: H, bitrate: bps, bitrateMode: 'constant', framerate: FPS, latencyMode: 'realtime' });
   try { const sup = await VideoEncoder.isConfigSupported(vcfg(LOW_BPS)); if (!sup.supported) return false;
         const asup = await AudioEncoder.isConfigSupported({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: WC_AUDIO_BPS }); if (!asup.supported) return false; }
   catch (e) { return false; }
-  const st = { W, H, vcfg, frames: 0, hot: false, t0: performance.now(), pendingV: [], muxer: null, target: null, failed: false, closing: false };
-  const flushPending = () => { for (const [ch, meta] of st.pendingV) st.muxer.addVideoChunk(ch, meta); st.pendingV = []; };
-  st.makeMuxer = (audio) => {
-    st.target = new WebMMuxer.ArrayBufferTarget();
-    st.muxer = new WebMMuxer.Muxer({ target: st.target, video: { codec: 'V_VP8', width: W, height: H, frameRate: FPS }, audio: audio || undefined, firstTimestampBehavior: 'offset' });
-    flushPending();
-  };
-  st.venc = new VideoEncoder({
-    output: (chunk, meta) => { S.bytes += chunk.byteLength; if (st.muxer) st.muxer.addVideoChunk(chunk, meta); else st.pendingV.push([chunk, meta]); },
-    error: e => { console.error('video encoder', e); st.failed = true; }
-  });
+  const st = { W, H, vcfg, frames: 0, hot: false, t0: performance.now(), v: [], a: [], audioCfg: null, encCfg: null, destAc: null, failed: false, closing: false, mic: null };
+  st.venc = new VideoEncoder({ output: (chunk, meta) => { S.bytes += chunk.byteLength; st.v.push([chunk, meta]); }, error: e => { console.error('video encoder', e); st.failed = true; } });
   st.venc.configure(vcfg(LOW_BPS));
-  st.aenc = new AudioEncoder({
-    output: (chunk, meta) => { S.bytes += chunk.byteLength; if (st.muxer) st.muxer.addAudioChunk(chunk, meta); },
-    error: e => { console.error('audio encoder', e); }
-  });
+  st.aenc = new AudioEncoder({ output: (chunk, meta) => { S.bytes += chunk.byteLength; st.a.push([chunk, meta]); }, error: e => { console.error('audio encoder', e); } });
   st.atrack = A.dest.stream.getAudioTracks()[0].clone();
   st.reader = new MediaStreamTrackProcessor({ track: st.atrack }).readable.getReader();
   (async () => {
     try {
       while (true) {
         const { value, done } = await st.reader.read(); if (done) break;
-        if (!st.muxer) {
+        if (!st.audioCfg) {
           const ch = value.numberOfChannels, sr = value.sampleRate;
-          try { try { st.aenc.configure({ codec: 'opus', sampleRate: sr, numberOfChannels: ch, bitrate: WC_AUDIO_BPS, bitrateMode: 'variable' }); } catch (e2) { st.aenc.configure({ codec: 'opus', sampleRate: sr, numberOfChannels: ch, bitrate: WC_AUDIO_BPS }); } st.makeMuxer({ codec: 'A_OPUS', sampleRate: sr, numberOfChannels: ch }); }
-          catch (e) { console.error(e); st.makeMuxer(null); }
+          st.destAc = A.ac.currentTime;
+          const base = { codec: 'opus', sampleRate: sr, numberOfChannels: ch, bitrate: WC_AUDIO_BPS };
+          try { st.aenc.configure({ ...base, bitrateMode: 'variable' }); st.encCfg = { ...base, bitrateMode: 'variable' }; }
+          catch (e2) { try { st.aenc.configure(base); st.encCfg = base; } catch (e3) { console.error(e3); } }
+          st.audioCfg = { codec: 'A_OPUS', sampleRate: sr, numberOfChannels: ch };
         }
         if (st.aenc.state === 'configured' && !st.closing) st.aenc.encode(value);
         value.close();
       }
     } catch (e) {}
   })();
+  if (S.bleepOn) startMicCapture(st);
   S.wc = st;
   return true;
 }
@@ -886,6 +893,28 @@ function pushFrame(now) {
   try { st.venc.encode(f, { keyFrame: key }); } catch (e) { st.failed = true; }
   f.close(); st.frames++;
 }
+function muxAll(st, bleeps) {
+  const target = new WebMMuxer.ArrayBufferTarget();
+  const mux = new WebMMuxer.Muxer({ target, video: { codec: 'V_VP8', width: st.W, height: st.H, frameRate: FPS }, audio: (st.audioCfg && st.a.length) ? st.audioCfg : undefined, firstTimestampBehavior: 'offset' });
+  const V0 = st.v.length ? st.v[0][0].timestamp : 0, A0 = st.a.length ? st.a[0][0].timestamp : 0;
+  let bk = 0;
+  const on = (bleeps || []).filter(b => b.on), pk = st.bleepPk || [];
+  const aList = st.a.map(([ch, meta]) => {
+    if (on.length && pk.length) {
+      const rel = (ch.timestamp - A0) / 1e6, end = rel + (ch.duration || 20000) / 1e6;
+      if (on.some(b => end > b.s && rel < b.e)) return [new EncodedAudioChunk({ type: 'key', timestamp: ch.timestamp, duration: ch.duration || 20000, data: pk[bk++ % pk.length] }), meta];
+    }
+    return [ch, meta];
+  });
+  let i = 0, j = 0;
+  const useA = !!(st.audioCfg && st.a.length);
+  while (i < st.v.length || (useA && j < aList.length)) {
+    const tv = i < st.v.length ? st.v[i][0].timestamp - V0 : Infinity, ta = (useA && j < aList.length) ? aList[j][0].timestamp - A0 : Infinity;
+    if (tv <= ta) { mux.addVideoChunk(st.v[i][0], st.v[i][1]); i++; } else { mux.addAudioChunk(aList[j][0], aList[j][1]); j++; }
+  }
+  mux.finalize();
+  return new Blob([target.buffer], { type: 'video/webm' });
+}
 async function finishWC() {
   const st = S.wc; if (!st || st.closing) return; st.closing = true;
   S.stoppedAt = performance.now(); clearInterval(S.tick);
@@ -893,15 +922,143 @@ async function finishWC() {
   try { st.atrack.stop(); } catch (e) {}
   try { await st.venc.flush(); } catch (e) {}
   try { if (st.aenc.state === 'configured') await st.aenc.flush(); } catch (e) {}
-  if (!st.muxer) st.makeMuxer(null);
-  let blob = null;
-  try { st.muxer.finalize(); blob = new Blob([st.target.buffer], { type: 'video/webm' }); } catch (e) { console.error(e); }
   try { st.venc.close(); } catch (e) {} try { st.aenc.close(); } catch (e) {}
+  if (st.mic) { try { st.mic.sp.disconnect(); st.mic.z.disconnect(); } catch (e) {} }
   S.wc = null;
   afterRecording();
+  let bleeps = null;
+  if (st.mic && st.mic.len) {
+    bleeps = [];
+    showScan(true);
+    try {
+      const found = window.__fakeSwears ? window.__fakeSwears(st) : await findSwears(st);
+      if (found === null) toast('Bleeper unavailable');
+      else {
+        bleeps = found;
+        if (bleeps.length && st.encCfg) st.bleepPk = await makeBleepPackets(st.encCfg);
+        if (st.mic.len >= st.mic.max) toast('Only the first ' + (BLEEP_MAX_SEC / 60) + ' min were scanned');
+      }
+    } catch (e) { console.error(e); toast('Bleeper failed'); }
+    showScan(false);
+  }
+  let blob = null;
+  try { blob = muxAll(st, bleeps); } catch (e) { console.error(e); }
   if (!blob || blob.size < 1000) { resetMeter(); toast('Recording failed'); return; }
+  S.lastWC = st; S.bleeps = bleeps;
   showResult(blob, 'video/webm');
+  renderBleeps();
 }
+
+/* ---------- auto-bleep: on-device speech recognition finds swears, audio gets bleeped ---------- */
+const BLEEP_MAX_SEC = 300;
+const SWEAR_ROOTS = /(fuck|shit|cunt|bitch|nigg|fagg|wank|twat|slut|whore|motherf|bullsh|dickhead|asshole|arsehole|retard)/;
+const SWEAR_EXACT = /^(ass|arse|dick|dicks|cock|cocks|prick|pricks|piss|pissed|bastard|bastards|fag|fags|bollocks|tits|f\*+\w*|s\*+t\w*|b\*+h\w*|c\*+t\w*)$/;
+const isSwear = t => { const w = (t || '').toLowerCase().replace(/[^a-z*]/g, ''); return !!w && (SWEAR_ROOTS.test(w) || SWEAR_EXACT.test(w)); };
+try { S.bleepOn = localStorage.getItem('faceme.bleep') === '1'; } catch (e) {}
+function startMicCapture(st) {
+  try {
+    if (!A.mic) return;
+    const sp = A.ac.createScriptProcessor(4096, 1, 1), z = A.ac.createGain(); z.gain.value = 0;
+    st.mic = { sp, z, bufs: [], ac0: null, len: 0, sr: A.ac.sampleRate, max: A.ac.sampleRate * BLEEP_MAX_SEC };
+    sp.onaudioprocess = e => {
+      const m = st.mic; if (st.closing || m.len >= m.max) return;
+      const d = e.inputBuffer.getChannelData(0);
+      if (m.ac0 === null) m.ac0 = A.ac.currentTime - d.length / m.sr;
+      m.bufs.push(new Float32Array(d)); m.len += d.length;
+    };
+    A.mic.connect(sp); sp.connect(z).connect(A.ac.destination);
+  } catch (e) { console.error(e); }
+}
+const dl = {};
+function dlProgress(p) {
+  if (p.status !== 'progress' || !p.total) return;
+  dl[p.file] = [p.loaded, p.total];
+  let a = 0, b = 0; for (const k in dl) { a += dl[k][0]; b += dl[k][1]; }
+  const pct = Math.round(a / b * 100);
+  if (!$('scanModal').hidden) { $('scanText').textContent = 'Downloading bleeper… ' + pct + '%'; $('scanFill').style.width = pct + '%'; }
+  if (S.bleepLoading) $('bleepBtn').textContent = pct + '%';
+}
+async function loadBleeper() {
+  if (S.asr) return S.asr;
+  if (!S.asrLoading) S.asrLoading = (async () => {
+    const T = await import(new URL('vendor/transformers/transformers.min.js', location.href).href);
+    T.env.allowLocalModels = false;
+    T.env.backends.onnx.wasm.wasmPaths = new URL('vendor/transformers/', location.href).href;
+    S.asr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny.en', { dtype: 'q8', device: 'wasm', progress_callback: dlProgress });
+    return S.asr;
+  })().catch(e => { console.error('bleeper failed to load', e); S.asrLoading = null; return null; });
+  return S.asrLoading;
+}
+async function findSwears(st) {
+  const m = st.mic; if (!m || !m.len || m.ac0 === null) return [];
+  const asr = await loadBleeper(); if (!asr) return null;
+  $('scanText').textContent = 'Scanning for swears…';
+  const full = new Float32Array(m.len); let o = 0; for (const b of m.bufs) { full.set(b, o); o += b.length; }
+  m.bufs = [];
+  const oac = new OfflineAudioContext(1, Math.ceil(full.length * 16000 / m.sr), 16000);
+  const buf = oac.createBuffer(1, full.length, m.sr); buf.copyToChannel(full, 0);
+  const src = oac.createBufferSource(); src.buffer = buf; src.connect(oac.destination); src.start();
+  const pcm = (await oac.startRendering()).getChannelData(0);
+  const secs = pcm.length / 16000, t0 = performance.now();
+  const anim = setInterval(() => { $('scanFill').style.width = Math.min(95, (performance.now() - t0) / 1000 / Math.max(3, secs) * 100) + '%'; }, 250);
+  let res;
+  try { res = await asr(pcm, { return_timestamps: 'word', chunk_length_s: 30, stride_length_s: 5 }); }
+  finally { clearInterval(anim); }
+  const words = (res && res.chunks) || [];
+  return words.filter(w => isSwear(w.text)).map(w => {
+    const ws = w.timestamp[0], we = w.timestamp[1] == null ? ws + 0.45 : w.timestamp[1];
+    return { word: w.text.trim(), at: ws, s: m.ac0 + ws - st.destAc - 0.15, e: m.ac0 + we - st.destAc + 0.12, on: true };
+  });
+}
+async function makeBleepPackets(cfg) {
+  const out = [];
+  const enc = new AudioEncoder({ output: ch => { const d = new Uint8Array(ch.byteLength); ch.copyTo(d); out.push(d); }, error: e => console.error(e) });
+  enc.configure(cfg);
+  const sr = cfg.sampleRate, nch = cfg.numberOfChannels, total = Math.round(sr * 1.5), fr = Math.round(sr / 50);
+  for (let off = 0; off < total; off += fr) {
+    const len = Math.min(fr, total - off), data = new Float32Array(len * nch);
+    for (let c = 0; c < nch; c++) for (let i = 0; i < len; i++) data[c * len + i] = 0.5 * Math.sin(2 * Math.PI * 1000 * (off + i) / sr);
+    const ad = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: len, numberOfChannels: nch, timestamp: Math.round(off / sr * 1e6), data });
+    enc.encode(ad); ad.close();
+  }
+  await enc.flush(); enc.close();
+  return out.length > 6 ? out.slice(3, -2) : out;
+}
+function showScan(on) {
+  $('scanModal').hidden = !on;
+  if (on) { $('scanText').textContent = S.asr ? 'Scanning for swears…' : 'Loading bleeper…'; $('scanFill').style.width = '0%'; }
+}
+function renderBleeps() {
+  const box = $('bleepBox'), bl = S.bleeps;
+  box.innerHTML = '';
+  if (!bl) { box.hidden = true; return; }
+  box.hidden = false;
+  if (!bl.length) { box.textContent = '🤬 no swears found'; return; }
+  const lab = document.createElement('span'); lab.textContent = '🤬'; lab.setAttribute('aria-hidden', 'true'); box.appendChild(lab);
+  bl.forEach(b => {
+    const c = document.createElement('button'); c.className = 'chip'; c.setAttribute('aria-pressed', String(b.on));
+    const w = b.word.replace(/[^a-zA-Z*]/g, '');
+    c.textContent = fmt(b.at) + ' ' + (w ? w[0] + '*'.repeat(Math.max(1, w.length - 1)) : '***');
+    c.setAttribute('aria-label', (b.on ? 'Bleeped' : 'Not bleeped') + ' at ' + fmt(b.at) + '. Tap to toggle.');
+    c.addEventListener('click', () => {
+      b.on = !b.on;
+      try { const blob = muxAll(S.lastWC, S.bleeps); showResult(blob, 'video/webm'); renderBleeps(); } catch (e) { console.error(e); }
+    });
+    box.appendChild(c);
+  });
+}
+function setBleepUI() { $('bleepBtn').setAttribute('aria-pressed', String(!!S.bleepOn)); if (!S.bleepLoading) $('bleepBtn').textContent = '#!@'; }
+$('bleepBtn').addEventListener('click', async () => {
+  if (S.recorder) return;
+  S.bleepOn = !S.bleepOn; setBleepUI();
+  try { localStorage.setItem('faceme.bleep', S.bleepOn ? '1' : '0'); } catch (e) {}
+  if (S.bleepOn && !S.asr) {
+    S.bleepLoading = true; $('bleepBtn').classList.add('loading');
+    const ok = await loadBleeper();
+    S.bleepLoading = false; $('bleepBtn').classList.remove('loading'); setBleepUI();
+    if (!ok) { S.bleepOn = false; setBleepUI(); toast('Bleeper unavailable'); }
+  }
+});
 function afterRecording() {
   S.recorder = null; S.recording = false; S.introStart = 0; S.thumbUntil = 0; S.ev = null; S.evPlan = null; S.caption = ''; setEvUI(); setCapUI(); S.slotted = true; S.outroStart = 0;
   disconnectMic(); wake(false);
@@ -1084,7 +1241,7 @@ $('againBtn').addEventListener('click', () => {
   try { $('outVideo').pause(); } catch (e) {}
   $('outVideo').removeAttribute('src'); $('outVideo').load();
   if (S.result) { URL.revokeObjectURL(S.result.url); S.result = null; }
-  $('result').hidden = true; $('studio').hidden = false; resetMeter();
+  $('result').hidden = true; $('studio').hidden = false; resetMeter(); S.lastWC = null; S.bleeps = null; $('bleepBox').hidden = true;
   if (!S.videoTrack || S.videoTrack.readyState !== 'live') startCamera();
 });
 $('flipBtn').addEventListener('click', flip);
@@ -1115,12 +1272,13 @@ setShyUI();
   try {
     const v = await VideoEncoder.isConfigSupported({ codec: 'vp8', width: LONG * 3, height: SHORT * 3, bitrate: LOW_BPS, bitrateMode: 'constant', framerate: FPS });
     const a = await AudioEncoder.isConfigSupported({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: WC_AUDIO_BPS });
-    if (v.supported && a.supported) { SCALE = 3; MAX_SEC = maxFor(LOW_BPS, 24000); if (!S.recorder) resetMeter(); }
+    if (v.supported && a.supported) { SCALE = 3; MAX_SEC = maxFor(LOW_BPS, 24000); if (!S.recorder) resetMeter(); $('bleepBtn').hidden = false; setBleepUI(); }
   } catch (e) {}
 })();
 if (S.shy) { $('shyBtn').classList.add('loading'); loadShy().then(ok => { $('shyBtn').classList.remove('loading'); if (!ok) { S.shy = false; setShyUI(); } }); }
 resetMeter();
 startCamera();
+
 
 
 
