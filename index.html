@@ -152,6 +152,7 @@ button:disabled{cursor:default;opacity:.55}
   <input type="file" id="evFile" accept="image/*" hidden>
 </div>
 
+<script src="vendor/webm-muxer.js"></script>
 <video id="cam" class="offscreen" autoplay playsinline muted></video>
 <div class="toast" id="toast" role="status"></div>
 
@@ -206,7 +207,8 @@ const back = t => { const c = 1.7; return 1 + (c + 1) * Math.pow(t - 1, 3) + c *
 /* ---------- audio ---------- */
 function ensureAudio() {
   if (A.ac) return;
-  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  let ac; try { ac = new AC({ sampleRate: 48000 }); } catch (e) { ac = new AC(); }
   const dest = ac.createMediaStreamDestination();
   try { dest.channelCount = 1; dest.channelCountMode = 'explicit'; } catch (e) {}
   const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 300;
@@ -711,7 +713,12 @@ $('capIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('capOk').
 /* ---------- frame loop ---------- */
 function sizeCanvas(w, h) { const p = h > w, W = p ? SHORT : LONG, H = p ? LONG : SHORT; if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } }
 function draw() {
-  const now = performance.now(), t = now / 1000;
+  const now = performance.now();
+  drawSmall(now);
+  if (S.wc && S.recording) pushFrame(now);
+}
+function drawSmall(now) {
+  const t = now / 1000;
   if (S.outroStart) { drawOutro((now - S.outroStart) / 1000, t); return; }
   if (S.thumbUntil && now < S.thumbUntil) { drawThumb(); return; }
   drawCam(now, t);
@@ -776,6 +783,126 @@ async function flip() {
 }
 
 /* ---------- recording ---------- */
+
+/* ---------- WebCodecs engine: crisp evidence, crunchy everything else ---------- */
+const OUT_SCALE = 2, LOW_BPS = 40000, HIGH_BPS = 450000, WC_AUDIO_BPS = 10000;
+const WC_OK = !!(window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.MediaStreamTrackProcessor && window.WebMMuxer);
+const oc = document.createElement('canvas'), og = oc.getContext('2d');
+function wordOn(ctx, text, x, y, size) {
+  ctx.save(); ctx.font = Math.round(size) + 'px Anton, Impact, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(2, size * 0.16); ctx.strokeStyle = '#000'; ctx.strokeText(text, x, y); ctx.fillStyle = '#fff'; ctx.fillText(text, x, y); ctx.restore();
+}
+function evEl(now) { return (S.ev && S.evPlan && S.introStart && !S.outroStart) ? (now - S.introStart) / 1000 - INTRO - 0.1 : null; }
+function composeOut(now) {
+  const s = OUT_SCALE, W = oc.width, H = oc.height;
+  og.imageSmoothingEnabled = false; og.drawImage(cv, 0, 0, W, H);
+  const el = evEl(now); if (el === null || el < 0) return;
+  const P = S.evPlan, c = S.ev.cv;
+  og.imageSmoothingEnabled = true; og.imageSmoothingQuality = 'high';
+  if (el < P.full) {
+    let acc = 0, i = 0; while (i < P.pages.length - 1 && el >= acc + P.holds[i]) { acc += P.holds[i]; i++; }
+    const pg = P.pages[i], dw = c.width * P.k * s, dh = pg.sh * P.k * s, dx = (W - dw) / 2, dy = (H - dh) / 2;
+    og.fillStyle = '#111'; og.fillRect(0, 0, W, H);
+    og.drawImage(c, 0, pg.sy, c.width, pg.sh, dx, dy, dw, dh);
+    if (el - acc < 0.17) { og.fillStyle = 'rgba(255,255,255,' + (i === 0 ? 0.9 : 0.5) + ')'; og.fillRect(0, 0, W, H); }
+    const sp = slotPos(); wordOn(og, 'FACE ME', sp.x * s, sp.y * s, sp.s * s);
+    return;
+  }
+  if (el < P.full + 0.4) return;
+  const r = cornerRect();
+  og.fillStyle = '#000'; og.fillRect((r.x - 2) * s, (r.y - 2) * s, (r.w + 4) * s, (r.h + 4) * s);
+  og.drawImage(c, r.x * s, r.y * s, r.w * s, r.h * s);
+  og.strokeStyle = '#fff'; og.lineWidth = 2; og.strokeRect(r.x * s - 1, r.y * s - 1, r.w * s + 2, r.h * s + 2);
+}
+function evidenceHot(now) { const el = evEl(now); return el !== null && el >= -0.05 && el < S.evPlan.full + 0.45; }
+async function startWC() {
+  if (!WC_OK) return false;
+  const W = cv.width * OUT_SCALE, H = cv.height * OUT_SCALE;
+  const vcfg = bps => ({ codec: 'vp8', width: W, height: H, bitrate: bps, bitrateMode: 'constant', framerate: FPS, latencyMode: 'realtime' });
+  try { const sup = await VideoEncoder.isConfigSupported(vcfg(LOW_BPS)); if (!sup.supported) return false;
+        const asup = await AudioEncoder.isConfigSupported({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: WC_AUDIO_BPS }); if (!asup.supported) return false; }
+  catch (e) { return false; }
+  oc.width = W; oc.height = H;
+  const st = { W, H, vcfg, frames: 0, hot: false, t0: performance.now(), pendingV: [], muxer: null, target: null, failed: false, closing: false };
+  const flushPending = () => { for (const [ch, meta] of st.pendingV) st.muxer.addVideoChunk(ch, meta); st.pendingV = []; };
+  st.makeMuxer = (audio) => {
+    st.target = new WebMMuxer.ArrayBufferTarget();
+    st.muxer = new WebMMuxer.Muxer({ target: st.target, video: { codec: 'V_VP8', width: W, height: H, frameRate: FPS }, audio: audio || undefined, firstTimestampBehavior: 'offset' });
+    flushPending();
+  };
+  st.venc = new VideoEncoder({
+    output: (chunk, meta) => { S.bytes += chunk.byteLength; if (st.muxer) st.muxer.addVideoChunk(chunk, meta); else st.pendingV.push([chunk, meta]); },
+    error: e => { console.error('video encoder', e); st.failed = true; }
+  });
+  st.venc.configure(vcfg(LOW_BPS));
+  st.aenc = new AudioEncoder({
+    output: (chunk, meta) => { S.bytes += chunk.byteLength; if (st.muxer) st.muxer.addAudioChunk(chunk, meta); },
+    error: e => { console.error('audio encoder', e); }
+  });
+  st.atrack = A.dest.stream.getAudioTracks()[0].clone();
+  st.reader = new MediaStreamTrackProcessor({ track: st.atrack }).readable.getReader();
+  (async () => {
+    try {
+      while (true) {
+        const { value, done } = await st.reader.read(); if (done) break;
+        if (!st.muxer) {
+          const ch = value.numberOfChannels, sr = value.sampleRate;
+          try { st.aenc.configure({ codec: 'opus', sampleRate: sr, numberOfChannels: ch, bitrate: WC_AUDIO_BPS }); st.makeMuxer({ codec: 'A_OPUS', sampleRate: sr, numberOfChannels: ch }); }
+          catch (e) { console.error(e); st.makeMuxer(null); }
+        }
+        if (st.aenc.state === 'configured' && !st.closing) st.aenc.encode(value);
+        value.close();
+      }
+    } catch (e) {}
+  })();
+  S.wc = st;
+  return true;
+}
+function pushFrame(now) {
+  const st = S.wc; if (!st || st.failed || st.closing) return;
+  composeOut(now);
+  const hot = evidenceHot(now);
+  let key = st.frames % (FPS * 5) === 0;
+  if (hot !== st.hot) { st.hot = hot; try { st.venc.configure(st.vcfg(hot ? HIGH_BPS : LOW_BPS)); } catch (e) {} key = true; }
+  if (st.venc.encodeQueueSize > 8) return;
+  const f = new VideoFrame(oc, { timestamp: Math.round((now - st.t0) * 1000), duration: Math.round(1e6 / FPS) });
+  try { st.venc.encode(f, { keyFrame: key }); } catch (e) { st.failed = true; }
+  f.close(); st.frames++;
+}
+async function finishWC() {
+  const st = S.wc; if (!st || st.closing) return; st.closing = true;
+  S.stoppedAt = performance.now(); clearInterval(S.tick);
+  try { await st.reader.cancel(); } catch (e) {}
+  try { st.atrack.stop(); } catch (e) {}
+  try { await st.venc.flush(); } catch (e) {}
+  try { if (st.aenc.state === 'configured') await st.aenc.flush(); } catch (e) {}
+  if (!st.muxer) st.makeMuxer(null);
+  let blob = null;
+  try { st.muxer.finalize(); blob = new Blob([st.target.buffer], { type: 'video/webm' }); } catch (e) { console.error(e); }
+  try { st.venc.close(); } catch (e) {} try { st.aenc.close(); } catch (e) {}
+  S.wc = null;
+  afterRecording();
+  if (!blob || blob.size < 1000) { resetMeter(); toast('Recording failed'); return; }
+  showResult(blob, 'video/webm');
+}
+function afterRecording() {
+  S.recorder = null; S.recording = false; S.introStart = 0; S.thumbUntil = 0; S.ev = null; S.evPlan = null; S.caption = ''; setEvUI(); setCapUI(); S.slotted = true; S.outroStart = 0;
+  disconnectMic(); wake(false);
+  $('app').classList.remove('recording');
+  setRecUI(false);
+}
+async function startAnyRecording() {
+  if (await startWC()) {
+    S.recorder = { wc: true, state: 'recording' }; S.chunks = []; S.bytes = 0; S.stopReason = '';
+    S.recording = true; S.recStart = performance.now();
+    $('app').classList.add('recording');
+    S.tick = setInterval(tick, 250);
+    wake(true);
+    return true;
+  }
+  return startRecording();
+}
+
 function startRecording() {
   const vs = cv.captureStream(FPS);
   const ms = new MediaStream(vs.getVideoTracks().concat(A.dest.stream.getAudioTracks()));
@@ -804,6 +931,7 @@ function tick() {
   const el = (performance.now() - S.recStart) / 1000;
   $('recTime').textContent = fmt(el);
   $('tLeft').textContent = fmt(MAX_SEC - el);
+  if (S.wc) { meter(); if (S.bytes >= CAP - STOP_MARGIN) stopRecording('size'); if (S.wc && S.wc.failed && !S.outroStart) { toast('Recording error'); stopRecording('error'); } }
   if (!S.outroStart && el >= MAX_SEC - OUTRO) stopRecording('time');
 }
 function meter() {
@@ -823,6 +951,7 @@ function stopRecording(reason) {
   setTimeout(hardStop, OUTRO * 1000 + 150);
 }
 function hardStop() {
+  if (S.wc) { finishWC(); return; }
   const rec = S.recorder; if (!rec || rec.state === 'inactive') return;
   S.stoppedAt = performance.now();
   try { rec.state === 'recording' && rec.requestData(); } catch (e) {}
@@ -891,7 +1020,7 @@ $('recBtn').addEventListener('click', async () => {
   const t0 = performance.now();
   drawCam(t0, t0 / 1000); takeSnap();
   S.recLink = S.ev ? S.ev.link : ''; if (S.ev) planEvidence(); S.thumb = S.ev ? 'thisyou' : pickThumb(); drawThumb(); S.thumbUntil = t0 + THUMB * 1000;
-  if (startRecording()) {
+  if (await startAnyRecording()) {
     const AN = ['slam', 'bounce', 'spin', 'glitch', 'zoom'];
     let a; do { a = AN[Math.random() * AN.length | 0]; } while (a === S.lastAnim);
     S.anim = S.lastAnim = a; S.slotted = false; S.introStart = t0 + THUMB * 1000;
@@ -967,6 +1096,7 @@ setShyUI();
 if (S.shy) { $('shyBtn').classList.add('loading'); loadShy().then(ok => { $('shyBtn').classList.remove('loading'); if (!ok) { S.shy = false; setShyUI(); } }); }
 resetMeter();
 startCamera();
+
 
 
 
