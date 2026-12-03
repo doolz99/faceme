@@ -1892,8 +1892,10 @@ const siteLink = () => /^https?:$/.test(location.protocol) ? location.origin + l
 const SHARE_LINES = ['face me', 'watch with sound 🔊', 'I said what I said', 'no thoughts, just face', 'stop typing. face me', 'sound on 🔊'];
 const shareText = ig => {
   const pre = S.recLink ? '↪ ' + S.recLink + '\n' : '';
-  if (S.replyTo) { const h = S.round ? S.round.h : 1; return pre + '↩ reply #' + (roundNo(S.replyTo) + 1) + ' · ' + HEAT_E[h - 1] + ' ' + HEAT_W[h - 1] + '\ntap to see the chain + reply with your face → ' + shareLink(ig); }
-  return pre + SHARE_LINES[Math.random() * SHARE_LINES.length | 0] + ' · ↩ reply with your face → ' + shareLink(ig);
+  // Discord gets a masked link ([text](url)) so the long chain link hides behind the words; other apps get the plain link
+  const lk = (txt) => ig ? txt + ' → ' + shareLink(ig) : '[' + txt + '](' + shareLink(ig) + ')';
+  if (S.replyTo) { const h = S.round ? S.round.h : 1; return pre + '↩ reply #' + (roundNo(S.replyTo) + 1) + ' · ' + HEAT_E[h - 1] + ' ' + HEAT_W[h - 1] + '\n' + lk('see the chain + reply with your face'); }
+  return pre + SHARE_LINES[Math.random() * SHARE_LINES.length | 0] + ' · ' + lk('↩ reply with your face');
 };
 // Discord shows the wide strip GIF; Instagram crops previews to 1.91:1, so it gets its own pages
 const shareLink = ig => siteLink() + (ig ? 'i/' : S.replyTo ? 'c/' : 'v/') + (1 + Math.floor(Math.random() * 5)) + '/' + (S.chainEnc ? '#c=' + S.chainEnc : '');
