@@ -48,6 +48,9 @@ button:disabled{cursor:default;opacity:.55}
 #cropCv{width:100%;max-height:58vh;object-fit:contain;touch-action:none;border-radius:6px;background:#111;display:block;cursor:crosshair}
 .mcard input{height:46px;border:1px solid #c5d3df;border-radius:8px;padding:0 12px;font-size:16px;font-family:inherit;width:100%}
 #capIn{font-family:Anton,Impact,sans-serif;font-size:22px;text-transform:uppercase;letter-spacing:1px}
+#ccBtn{left:140px;padding:0 10px;font-family:Anton,Impact,sans-serif;font-size:16px;letter-spacing:1px}
+#ccBtn[aria-pressed="true"]{border-color:#7a5c00;background:linear-gradient(#ffe98a,#f7c81d 50%,#e0b00a 51%,#f7cf3a);color:#3a2a00}
+#ccBtn.loading{animation:pulse .8s ease-in-out infinite}
 #bleepBtn{left:78px;padding:0 10px;font-family:Anton,Impact,sans-serif;font-size:16px;letter-spacing:1px}
 #bleepBtn[aria-pressed="true"]{border-color:#8f1418;background:linear-gradient(#ff8a8a,#e8383d 50%,#cf2329 51%,#e0353a)}
 #bleepBtn.loading{animation:pulse .8s ease-in-out infinite}
@@ -104,6 +107,7 @@ button:disabled{cursor:default;opacity:.55}
         <div class="rec-pill" aria-live="polite"><i></i><span id="recTime">0:00</span></div>
         <button class="ibtn" id="shyBtn" aria-pressed="false" aria-label="Shy mode: hide your eyes">SHY</button>
         <button class="ibtn" id="bleepBtn" aria-pressed="false" aria-label="Auto-bleep swear words" hidden>#!@</button>
+        <button class="ibtn" id="ccBtn" aria-pressed="false" aria-label="Make a subtitled GIF" hidden>CC</button>
         <button class="ibtn" id="flipBtn" aria-label="Flip camera">
           <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5.2-2"/><path d="M15 13a3 3 0 0 1-5.2 2"/></svg>
         </button>
@@ -126,6 +130,7 @@ button:disabled{cursor:default;opacity:.55}
 
     <div class="result" id="result" hidden style="display:flex;flex-direction:column;gap:14px">
       <video id="outVideo" controls playsinline></video>
+      <img id="outGif" alt="Subtitled GIF version" hidden style="width:100%;border-radius:8px;border:4px solid #e9eef3;display:block">
       <div class="size" id="outSize">0.00 MB</div>
       <div class="bleeps" id="bleepBox" hidden></div>
       <div class="row" id="resRow">
@@ -748,7 +753,7 @@ function camLowRes(vw, vh) {
 function draw() {
   const now = performance.now();
   drawSmall(now);
-  if (S.wc && S.recording) pushFrame(now);
+  if (S.wc && S.recording) { pushFrame(now); if (S.wc && S.wc.gif) captureGifFrame(S.wc, now); }
 }
 function drawSmall(now) {
   const t = now / 1000;
@@ -879,7 +884,8 @@ async function startWC() {
       }
     } catch (e) {}
   })();
-  if (S.bleepOn) startMicCapture(st);
+  if (S.bleepOn || S.subsOn) startMicCapture(st);
+  if (S.subsOn) st.gif = { frames: [], last: -1e9, W: Math.round(W * 2 / 3 / 2) * 2, H: Math.round(H * 2 / 3 / 2) * 2, truncated: false };
   S.wc = st;
   return true;
 }
@@ -931,11 +937,14 @@ async function finishWC() {
     bleeps = [];
     showScan(true);
     try {
-      const found = window.__fakeSwears ? window.__fakeSwears(st) : await findSwears(st);
-      if (found === null) toast('Bleeper unavailable');
+      const words = window.__fakeWords ? window.__fakeWords(st) : await transcribe(st);
+      if (words === null) { toast('Speech features unavailable'); bleeps = null; }
       else {
-        bleeps = found;
-        if (bleeps.length && st.encCfg) st.bleepPk = await makeBleepPackets(st.encCfg);
+        if (S.bleepOn) {
+          bleeps = swearsFrom(st, words);
+          if (bleeps.length && st.encCfg) st.bleepPk = await makeBleepPackets(st.encCfg);
+        } else bleeps = null;
+        if (S.subsOn && st.gif) { $('scanText').textContent = 'Making subtitled GIF…'; $('scanFill').style.width = '0%'; try { st.gifBlob = await buildGif(st, words); } catch (e) { console.error(e); } }
         if (st.mic.len >= st.mic.max) toast('Only the first ' + (BLEEP_MAX_SEC / 60) + ' min were scanned');
       }
     } catch (e) { console.error(e); toast('Bleeper failed'); }
@@ -946,6 +955,7 @@ async function finishWC() {
   if (!blob || blob.size < 1000) { resetMeter(); toast('Recording failed'); return; }
   S.lastWC = st; S.bleeps = bleeps;
   showResult(blob, 'video/webm');
+  setGif(st.gifBlob);
   renderBleeps();
 }
 
@@ -963,7 +973,7 @@ function startMicCapture(st) {
     sp.onaudioprocess = e => {
       const m = st.mic; if (st.closing || m.len >= m.max) return;
       const d = e.inputBuffer.getChannelData(0);
-      if (m.ac0 === null) m.ac0 = A.ac.currentTime - d.length / m.sr;
+      if (m.ac0 === null) { m.ac0 = A.ac.currentTime - d.length / m.sr; m.pn0 = performance.now() - d.length / m.sr * 1000; }
       m.bufs.push(new Float32Array(d)); m.len += d.length;
     };
     A.mic.connect(sp); sp.connect(z).connect(A.ac.destination);
@@ -977,6 +987,7 @@ function dlProgress(p) {
   const pct = Math.round(a / b * 100);
   if (!$('scanModal').hidden) { $('scanText').textContent = 'Downloading bleeper… ' + pct + '%'; $('scanFill').style.width = pct + '%'; }
   if (S.bleepLoading) $('bleepBtn').textContent = pct + '%';
+  if (S.ccLoading) $('ccBtn').textContent = pct + '%';
 }
 async function loadBleeper() {
   if (S.asr) return S.asr;
@@ -989,10 +1000,11 @@ async function loadBleeper() {
   })().catch(e => { console.error('bleeper failed to load', e); S.asrLoading = null; return null; });
   return S.asrLoading;
 }
-async function findSwears(st) {
+async function transcribe(st) {
   const m = st.mic; if (!m || !m.len || m.ac0 === null) return [];
+  if (st.words) return st.words;
   const asr = await loadBleeper(); if (!asr) return null;
-  $('scanText').textContent = 'Scanning for swears…';
+  $('scanText').textContent = 'Listening back…';
   const full = new Float32Array(m.len); let o = 0; for (const b of m.bufs) { full.set(b, o); o += b.length; }
   m.bufs = [];
   const oac = new OfflineAudioContext(1, Math.ceil(full.length * 16000 / m.sr), 16000);
@@ -1004,11 +1016,80 @@ async function findSwears(st) {
   let res;
   try { res = await asr(pcm, { return_timestamps: 'word', chunk_length_s: 30, stride_length_s: 5 }); }
   finally { clearInterval(anim); }
-  const words = (res && res.chunks) || [];
-  return words.filter(w => isSwear(w.text)).map(w => {
-    const ws = w.timestamp[0], we = w.timestamp[1] == null ? ws + 0.45 : w.timestamp[1];
-    return { word: w.text.trim(), at: ws, s: m.ac0 + ws - st.destAc - 0.15, e: m.ac0 + we - st.destAc + 0.12, on: true };
+  st.words = ((res && res.chunks) || []).map(w => ({ text: (w.text || '').trim(), ws: w.timestamp[0], we: w.timestamp[1] == null ? w.timestamp[0] + 0.45 : w.timestamp[1] })).filter(w => w.text);
+  return st.words;
+}
+function swearsFrom(st, words) {
+  const m = st.mic;
+  return words.filter(w => isSwear(w.text)).map(w => ({ word: w.text, at: w.ws, s: m.ac0 + w.ws - st.destAc - 0.15, e: m.ac0 + w.we - st.destAc + 0.12, on: true }));
+}
+
+/* ---------- subtitled GIF (4 fps) ---------- */
+const GIF_FPS = 4, GIF_MAX_SEC = 60;
+const gcv = document.createElement('canvas'), gg = gcv.getContext('2d');
+function captureGifFrame(st, now) {
+  const G = st.gif, t = (now - S.recStart) / 1000;
+  if (now - G.last < 1000 / GIF_FPS - 5) return;
+  if (t > GIF_MAX_SEC) { G.truncated = true; return; }
+  G.last = now;
+  if (gcv.width !== G.W || gcv.height !== G.H) { gcv.width = G.W; gcv.height = G.H; }
+  gg.imageSmoothingEnabled = true; gg.drawImage(cv, 0, 0, G.W, G.H);
+  gcv.toBlob(b => { if (b) G.frames.push({ t, b }); }, 'image/jpeg', 0.8);
+}
+const maskWord = w => w.replace(/[a-zA-Z]+/, m => m[0] + '*'.repeat(Math.max(2, m.length - 1)));
+function layoutPhrases(words, x, W) {
+  const fs = Math.round(W * 0.082), maxW = W * 0.92, sp = fs * 0.28, out = [];
+  x.font = fs + 'px Anton, Impact, sans-serif';
+  let cur = null;
+  const fits = (lines, w) => { const last = lines[lines.length - 1]; const lw = last.reduce((a, q) => a + q.w + sp, 0) + w.w; return lw <= maxW ? 'same' : (lines.length < 2 ? 'next' : 'no'); };
+  for (const w of words) {
+    w.w = x.measureText(w.text.toUpperCase()).width;
+    let fresh = !cur || w.s - cur.e > 0.7 || cur.n >= 8;
+    if (!fresh) { const f = fits(cur.lines, w); if (f === 'same') cur.lines[cur.lines.length - 1].push(w); else if (f === 'next') cur.lines.push([w]); else fresh = true; if (!fresh) { cur.n++; cur.e = w.e; } }
+    if (fresh) { cur = { lines: [[w]], s: w.s, e: w.e, n: 1 }; out.push(cur); }
+  }
+  out.forEach((p, i) => { p.show = p.s - 0.15; p.hide = Math.min(p.e + 0.6, i + 1 < out.length ? out[i + 1].s - 0.15 : p.e + 0.6); });
+  return { phrases: out, fs, sp };
+}
+function drawSubs(x, W, H, L, t) {
+  const p = L.phrases.find(q => t >= q.show && t <= q.hide); if (!p) return;
+  const { fs, sp } = L, lh = fs * 1.12, n = p.lines.length, bottom = H * 0.76;
+  const widths = p.lines.map(l => l.reduce((a, q) => a + q.w, 0) + sp * (l.length - 1)), bw = Math.max(...widths) + fs * 0.6, bh = lh * n + fs * 0.25;
+  x.fillStyle = 'rgba(0,0,0,0.6)';
+  const bx = (W - bw) / 2, by = bottom - bh; x.beginPath(); x.moveTo(bx + 8, by); x.arcTo(bx + bw, by, bx + bw, by + bh, 8); x.arcTo(bx + bw, by + bh, bx, by + bh, 8); x.arcTo(bx, by + bh, bx, by, 8); x.arcTo(bx, by, bx + bw, by, 8); x.closePath(); x.fill();
+  x.font = fs + 'px Anton, Impact, sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'left'; x.lineJoin = 'round'; x.lineWidth = Math.max(3, fs * 0.16); x.strokeStyle = '#000';
+  p.lines.forEach((l, li) => {
+    let cx = (W - widths[li]) / 2; const cy = by + fs * 0.125 + lh * (li + 0.5);
+    for (const w of l) {
+      const txt = w.text.toUpperCase();
+      x.fillStyle = (t >= w.s - 0.05 && t <= w.e + 0.1) ? '#ffe600' : (t > w.e ? '#ffffff' : '#c9d1d9');
+      x.strokeText(txt, cx, cy); x.fillText(txt, cx, cy); cx += w.w + sp;
+    }
   });
+}
+async function buildGif(st, words) {
+  const G = st.gif; if (!G || !G.frames.length) return null;
+  const E = await import(new URL('vendor/gifenc.esm.js', location.href).href);
+  const W = G.W, H = G.H, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  const off = (st.mic.pn0 - st.recStart) / 1000;
+  const ws = words.map(w => ({ text: (S.bleepOn && isSwear(w.text)) ? maskWord(w.text) : w.text, s: w.ws + off, e: w.we + off }));
+  const L = layoutPhrases(ws, x, W);
+  const frames = G.frames.slice().sort((a, b) => a.t - b.t), gif = E.GIFEncoder();
+  const put = (delay) => { const d = x.getImageData(0, 0, W, H).data, pal = E.quantize(d, 96), idx = E.applyPalette(d, pal); gif.writeFrame(idx, W, H, { palette: pal, delay }); };
+  for (let i = 0; i < frames.length; i++) {
+    const bmp = await createImageBitmap(frames[i].b); x.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close();
+    drawSubs(x, W, H, L, frames[i].t + 0.5 / GIF_FPS);
+    put(Math.round(1000 / GIF_FPS));
+    if (i % 6 === 0) { $('scanFill').style.width = Math.round(i / frames.length * 100) + '%'; await new Promise(r => setTimeout(r, 0)); }
+  }
+  if (G.truncated) {
+    x.fillStyle = '#111'; x.fillRect(0, 0, W, H);
+    wordOn(x, 'WATCH THE VIDEO', W / 2, H * 0.42, W * 0.1); wordOn(x, 'FOR THE REST 👇', W / 2, H * 0.6, W * 0.1);
+    put(2000);
+  }
+  gif.finish();
+  return new Blob([gif.bytes()], { type: 'image/gif' });
 }
 async function makeBleepPackets(cfg) {
   const out = [];
@@ -1042,12 +1123,25 @@ function renderBleeps() {
     c.setAttribute('aria-label', (b.on ? 'Bleeped' : 'Not bleeped') + ' at ' + fmt(b.at) + '. Tap to toggle.');
     c.addEventListener('click', () => {
       b.on = !b.on;
-      try { const blob = muxAll(S.lastWC, S.bleeps); showResult(blob, 'video/webm'); renderBleeps(); } catch (e) { console.error(e); }
+      try { const blob = muxAll(S.lastWC, S.bleeps); showResult(blob, 'video/webm'); setGif(S.lastWC.gifBlob); renderBleeps(); } catch (e) { console.error(e); }
     });
     box.appendChild(c);
   });
 }
 function setBleepUI() { $('bleepBtn').setAttribute('aria-pressed', String(!!S.bleepOn)); if (!S.bleepLoading) $('bleepBtn').textContent = '#!@'; }
+try { S.subsOn = localStorage.getItem('faceme.subs') === '1'; } catch (e) {}
+function setCcUI() { $('ccBtn').setAttribute('aria-pressed', String(!!S.subsOn)); if (!S.ccLoading) $('ccBtn').textContent = 'CC'; }
+$('ccBtn').addEventListener('click', async () => {
+  if (S.recorder) return;
+  S.subsOn = !S.subsOn; setCcUI();
+  try { localStorage.setItem('faceme.subs', S.subsOn ? '1' : '0'); } catch (e) {}
+  if (S.subsOn && !S.asr) {
+    S.ccLoading = true; $('ccBtn').classList.add('loading');
+    const ok = await loadBleeper();
+    S.ccLoading = false; $('ccBtn').classList.remove('loading'); setCcUI();
+    if (!ok) { S.subsOn = false; setCcUI(); toast('Subtitles unavailable'); }
+  }
+});
 $('bleepBtn').addEventListener('click', async () => {
   if (S.recorder) return;
   S.bleepOn = !S.bleepOn; setBleepUI();
@@ -1068,7 +1162,7 @@ function afterRecording() {
 async function startAnyRecording() {
   if (await startWC()) {
     S.recorder = { wc: true, state: 'recording' }; S.chunks = []; S.bytes = 0; S.stopReason = '';
-    S.recording = true; S.recStart = performance.now();
+    S.recording = true; S.recStart = performance.now(); if (S.wc) S.wc.recStart = S.recStart;
     $('app').classList.add('recording');
     S.tick = setInterval(tick, 250);
     wake(true);
@@ -1222,6 +1316,14 @@ function showResult(blob, type) {
   $('dlBtn').className = 'gbtn ' + (canShare ? 'grey' : 'blue');
   $('studio').hidden = true; $('result').hidden = false;
 }
+function setGif(blob) {
+  const img = $('outGif');
+  if (S.gifUrl) { URL.revokeObjectURL(S.gifUrl); S.gifUrl = null; }
+  if (!blob || !S.result) { img.hidden = true; img.removeAttribute('src'); return; }
+  S.gifUrl = URL.createObjectURL(blob); img.src = S.gifUrl; img.hidden = false;
+  S.result.gif = { blob, name: S.result.name.replace(/\.\w+$/, '.gif') };
+  $('outSize').textContent = (S.result.blob.size / MB).toFixed(2) + ' MB + GIF ' + (blob.size / MB).toFixed(2) + ' MB';
+}
 const siteLink = () => /^https?:$/.test(location.protocol) ? location.origin + location.pathname.replace(/index\.html$/, '') : 'https://doolz99.github.io/faceme/';
 const SHARE_LINES = ['face me', 'watch with sound 🔊', 'I said what I said', 'no thoughts, just face', 'stop typing. face me', 'sound on 🔊'];
 const shareText = () => (S.recLink ? '↪ ' + S.recLink + '\n' : '') + SHARE_LINES[Math.random() * SHARE_LINES.length | 0] + ' → ' + shareLink();
@@ -1229,19 +1331,26 @@ const shareLink = () => siteLink() + 'v/' + (1 + Math.floor(Math.random() * 5)) 
 $('shareBtn').addEventListener('click', async () => {
   const r = S.result; if (!r) return;
   const file = new File([r.blob], r.name, { type: r.type });
-  try { await navigator.share({ files: [file], text: shareText() }); }
+  let files = [file];
+  if (r.gif) { const gf = new File([r.gif.blob], r.gif.name, { type: 'image/gif' }); try { if (navigator.canShare({ files: [file, gf] })) files = [file, gf]; } catch (e) {} }
+  try { await navigator.share({ files, text: shareText() }); }
   catch (e) {
     if (e && e.name === 'AbortError') return;
     try { await navigator.share({ files: [file] }); } catch (e2) { if (!e2 || e2.name !== 'AbortError') download(); }
   }
 });
-function download() { const r = S.result; if (!r) return; const a = document.createElement('a'); a.href = r.url; a.download = r.name; document.body.appendChild(a); a.click(); a.remove(); }
+function download() {
+  const r = S.result; if (!r) return;
+  const save = (url, name) => { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+  save(r.url, r.name);
+  if (r.gif && S.gifUrl) setTimeout(() => save(S.gifUrl, r.gif.name), 400);
+}
 $('dlBtn').addEventListener('click', download);
 $('againBtn').addEventListener('click', () => {
   try { $('outVideo').pause(); } catch (e) {}
   $('outVideo').removeAttribute('src'); $('outVideo').load();
   if (S.result) { URL.revokeObjectURL(S.result.url); S.result = null; }
-  $('result').hidden = true; $('studio').hidden = false; resetMeter(); S.lastWC = null; S.bleeps = null; $('bleepBox').hidden = true;
+  $('result').hidden = true; $('studio').hidden = false; resetMeter(); S.lastWC = null; S.bleeps = null; $('bleepBox').hidden = true; setGif(null);
   if (!S.videoTrack || S.videoTrack.readyState !== 'live') startCamera();
 });
 $('flipBtn').addEventListener('click', flip);
@@ -1272,12 +1381,13 @@ setShyUI();
   try {
     const v = await VideoEncoder.isConfigSupported({ codec: 'vp8', width: LONG * 3, height: SHORT * 3, bitrate: LOW_BPS, bitrateMode: 'constant', framerate: FPS });
     const a = await AudioEncoder.isConfigSupported({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: WC_AUDIO_BPS });
-    if (v.supported && a.supported) { SCALE = 3; MAX_SEC = maxFor(LOW_BPS, 24000); if (!S.recorder) resetMeter(); $('bleepBtn').hidden = false; setBleepUI(); }
+    if (v.supported && a.supported) { SCALE = 3; MAX_SEC = maxFor(LOW_BPS, 24000); if (!S.recorder) resetMeter(); $('bleepBtn').hidden = false; setBleepUI(); $('ccBtn').hidden = false; setCcUI(); }
   } catch (e) {}
 })();
 if (S.shy) { $('shyBtn').classList.add('loading'); loadShy().then(ok => { $('shyBtn').classList.remove('loading'); if (!ok) { S.shy = false; setShyUI(); } }); }
 resetMeter();
 startCamera();
+
 
 
 
