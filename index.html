@@ -1232,8 +1232,11 @@ const TOY = (() => {
     const bk = [...cnt.entries()].sort((p, q) => q[1] - p[1])[0][0], bg = [(bk >> 8) * 16 + 8, ((bk >> 4) & 15) * 16 + 8, (bk & 15) * 16 + 8];
     ev.bg = 'rgb(' + bg.join(',') + ')';
     const ink = new Uint8Array(w * h); for (let i = 0, j = 0; i < a.length; i += 4, j++) ink[j] = Math.abs(a[i] - bg[0]) + Math.abs(a[i + 1] - bg[1]) + Math.abs(a[i + 2] - bg[2]) > 90 ? 1 : 0;
+    // ignore borders / thread lines / long rules that would glue every row together (X has lots of these)
+    for (let xx = 0; xx < w; xx++) { let n = 0; for (let y = 0; y < h; y++) n += ink[y * w + xx]; if (n > h * 0.45) for (let y = 0; y < h; y++) ink[y * w + xx] = 0; }
+    for (let y = 0; y < h; y++) { let n = 0; for (let xx = 0; xx < w; xx++) n += ink[y * w + xx]; if (n > w * 0.85) for (let xx = 0; xx < w; xx++) ink[y * w + xx] = 0; }
     const rows = []; let r0 = -1;
-    for (let y = 0; y <= h; y++) { let n = 0; if (y < h) for (let xx = 0; xx < w; xx++) n += ink[y * w + xx]; if (n > 0 && r0 < 0) r0 = y; else if (n === 0 && r0 >= 0) { if (y - r0 >= 4) rows.push([r0, y]); r0 = -1; } }
+    for (let y = 0; y <= h; y++) { let n = 0; if (y < h) for (let xx = 0; xx < w; xx++) n += ink[y * w + xx]; n = n > 1 ? n : 0; if (n > 0 && r0 < 0) r0 = y; else if (n === 0 && r0 >= 0) { if (y - r0 >= 4) rows.push([r0, y]); r0 = -1; } }
     const words = [];
     rows.forEach(([y0, y1]) => { const rh = y1 - y0; if (rh > h * 0.25) return; const gap = Math.max(2, rh * 0.2); let x0 = -1, lastInk = -1;
       for (let xx = 0; xx <= w; xx++) { let col = 0; if (xx < w) for (let y = y0; y < y1; y++) col |= ink[y * w + xx];
