@@ -867,12 +867,12 @@ function buildVoice() {
   A.voiceNodes = nodes; return { head, tail };
 }
 
-/* ---------- SHY: your real eye and lip outlines, glowing ---------- */
+/* ---------- SHY: the insides of your eyes and open mouth fill with light ---------- */
 const EYE_L = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246];
 const EYE_R = [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466];
 const LIP_O = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
 const LIP_I = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191];
-const GLOWS = ['neon', 'fire', 'electric', 'rainbow', 'ghost', 'scan', 'pulse'];
+const GLOWS = ['neon', 'hot', 'fire', 'static', 'plasma', 'beam', 'void'];
 const glowSt = { pts: null, hist: [], bs: {} };
 function shyGlow(now, W, H) {
   if (!S.lm || lo.width < 2) return;
@@ -887,25 +887,36 @@ function shyGlow(now, W, H) {
   const shape = idx => idx.map(pt);
   const eyes = [shape(EYE_L), shape(EYE_R)], lipO = shape(LIP_O), lipI = shape(LIP_I);
   const jaw = bs.jawOpen || 0, blink = [(bs.eyeBlinkLeft || 0), (bs.eyeBlinkRight || 0)];
-  glowSt.hist.push({ eyes, lipO, lipI }); if (glowSt.hist.length > 6) glowSt.hist.shift();
-  g.save(); g.lineJoin = 'round'; g.lineCap = 'round';
-  // dark open mouth
-  if (jaw > .08) { path(lipI, true); g.fillStyle = 'rgba(0,0,0,.9)'; g.fill(); }
-  drawGlow(S.eyeGlow || 'neon', eyes, t, U, S.shyHue || 190, 1, blink, 'eye');
-  drawGlow(S.mouthGlow || 'fire', [lipO, lipI], t, U, ((S.shyHue || 190) + 150) % 360, .7 + jaw * 1.6, null, 'mouth');
+  g.save();
+  const eyeOpen = blink.map(b => 1 - Math.min(1, b * 1.4));
+  eyes.forEach((sh, i) => { if (eyeOpen[i] > .1) fillGlow(S.eyeGlow || 'neon', sh, t, U, S.shyHue || 190, eyeOpen[i], 'eye', i); });
+  if (jaw > .04) fillGlow(S.mouthGlow || 'hot', lipI, t, U, ((S.shyHue || 190) + 150) % 360, Math.min(1, .35 + jaw * 1.8), 'mouth', 0);
   g.restore();
 }
 function path(pts, close) { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); if (close) g.closePath(); }
-function drawGlow(kind, shapes, t, U, hue, amp, blink, part) {
-  const stroke = (col, w, blur, alpha) => { g.globalAlpha = alpha; g.strokeStyle = col; g.lineWidth = w; g.shadowColor = col; g.shadowBlur = blur; shapes.forEach((sh, i) => { path(sh, true); g.stroke(); }); g.shadowBlur = 0; g.globalAlpha = 1; };
-  const fillEyes = col => { if (part !== 'eye') return; shapes.forEach((sh, i) => { if (blink && blink[i] > .5) return; path(sh, true); g.fillStyle = col; g.globalAlpha = .35; g.fill(); g.globalAlpha = 1; }); };
-  if (kind === 'neon') { const c = `hsl(${hue},100%,62%)`; fillEyes(c); stroke(c, 2.2 * U * amp, 10 * U, 1); stroke('#fff', .8 * U, 0, .9); }
-  else if (kind === 'fire') { const f = .7 + Math.random() * .5; fillEyes('#ff6a00'); stroke('#ff2a00', 3.2 * U * amp * f, 14 * U * f, .9); stroke('#ffb020', 1.6 * U * amp, 6 * U, 1); stroke('#fff4c0', .6 * U, 0, .9); }
-  else if (kind === 'electric') { const sh0 = shapes; shapes = sh0.map(sh => sh.map(([x, y]) => [x + (Math.random() - .5) * 2.4 * U * amp, y + (Math.random() - .5) * 2.4 * U * amp])); fillEyes('#9fdcff'); stroke('#5ab8ff', 1.8 * U, 12 * U, 1); stroke('#eaf8ff', .7 * U, 0, 1); shapes = sh0; }
-  else if (kind === 'rainbow') { shapes.forEach((sh, si) => { for (let i = 0; i < sh.length; i++) { const a = sh[i], b = sh[(i + 1) % sh.length], c = `hsl(${(t * 220 + i * 22 + si * 60) % 360},100%,60%)`; g.strokeStyle = c; g.shadowColor = c; g.shadowBlur = 8 * U; g.lineWidth = 2.4 * U * amp; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); } }); g.shadowBlur = 0; fillEyes(`hsl(${t * 220 % 360},100%,60%)`); }
-  else if (kind === 'ghost') { const hist = glowSt.hist; hist.forEach((h, k) => { const sh = part === 'eye' ? h.eyes : [h.lipO, h.lipI], a = (k + 1) / hist.length; g.globalAlpha = a * .5; g.strokeStyle = '#d8f5ff'; g.shadowColor = '#bff'; g.shadowBlur = 10 * U; g.lineWidth = 1.6 * U * amp; sh.forEach(s2 => { path(s2, true); g.stroke(); }); }); g.globalAlpha = 1; g.shadowBlur = 0; fillEyes('#e6fbff'); }
-  else if (kind === 'scan') { const c = `hsl(${hue},100%,60%)`; g.setLineDash([3 * U, 3 * U]); g.lineDashOffset = -t * 30 * U; stroke(c, 2 * U * amp, 8 * U, 1); g.setLineDash([]); fillEyes(c); }
-  else if (kind === 'pulse') { const p = .5 + .5 * Math.sin(t * 7), c = `hsl(${hue},100%,${50 + p * 25}%)`; fillEyes(c); stroke(c, (1.2 + p * 2.6) * U * amp, (4 + p * 16) * U, .6 + p * .4); }
+function bbox(sh) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; sh.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 }; }
+let glowNoise = null;
+// fill the inside of an eye / the open mouth with light. k = how open (0..1)
+function fillGlow(kind, sh, t, U, hue, k, part, idx) {
+  const b = bbox(sh), r = Math.max(b.w, b.h) / 2 + 1, col = `hsl(${hue},100%,60%)`;
+  const halo = (c, blur, a) => { g.save(); g.globalAlpha = a; g.shadowColor = c; g.shadowBlur = blur; path(sh, true); g.fillStyle = c; g.fill(); g.restore(); };
+  const clipIn = fn => { g.save(); path(sh, true); g.clip(); fn(); g.restore(); };
+  if (kind === 'neon') { halo(col, 18 * U, .9 * k); halo(col, 6 * U, 1); clipIn(() => { g.fillStyle = `rgba(255,255,255,${.55 * k})`; g.fillRect(b.x0, b.cy - b.h * .2, b.w, b.h * .4); }); }
+  else if (kind === 'hot') { halo('#fff3c4', 22 * U, .8 * k); clipIn(() => { const gr = g.createRadialGradient(b.cx, b.cy, 0, b.cx, b.cy, r); gr.addColorStop(0, '#ffffff'); gr.addColorStop(.45, '#fff2a8'); gr.addColorStop(1, col); g.fillStyle = gr; g.fillRect(b.x0 - 2, b.y0 - 2, b.w + 4, b.h + 4); }); }
+  else if (kind === 'fire') { const f = .75 + Math.random() * .4; halo('#ff4a00', 20 * U * f, .85 * k); clipIn(() => { const gr = g.createLinearGradient(0, b.y1, 0, b.y0); gr.addColorStop(0, '#fff6c8'); gr.addColorStop(.4, '#ffb01f'); gr.addColorStop(1, '#ff2a00'); g.fillStyle = gr; g.fillRect(b.x0 - 2, b.y0 - 2, b.w + 4, b.h + 4); });
+    for (let i = 0; i < 5 * k; i++) { const ph = (t * 1.3 + i / 5 + idx * .37) % 1; g.fillStyle = `rgba(255,${160 + Math.random() * 80 | 0},40,${1 - ph})`; g.beginPath(); g.arc(b.cx + Math.sin(i * 7 + t * 3) * b.w * .4, b.y0 - ph * r * 3, (1 - ph) * 1.6 * U, 0, 7); g.fill(); } }
+  else if (kind === 'static') { if (!glowNoise) { glowNoise = document.createElement('canvas'); glowNoise.width = 48; glowNoise.height = 32; } const nx = glowNoise.getContext('2d'), im = nx.createImageData(48, 32);
+    for (let i = 0; i < im.data.length; i += 4) { const v = 120 + Math.random() * 135 | 0; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; } nx.putImageData(im, 0, 0);
+    halo('#dfe8ff', 14 * U, .7 * k); clipIn(() => { g.imageSmoothingEnabled = false; g.drawImage(glowNoise, b.x0, b.y0, b.w, b.h); g.imageSmoothingEnabled = true; }); }
+  else if (kind === 'plasma') { const c1 = `hsl(${(hue + t * 120) % 360},100%,62%)`, c2 = `hsl(${(hue + 120 + t * 120) % 360},100%,55%)`; halo(c1, 18 * U, .85 * k);
+    clipIn(() => { const a = t * 3 + idx; const gr = g.createLinearGradient(b.cx + Math.cos(a) * r, b.cy + Math.sin(a) * r, b.cx - Math.cos(a) * r, b.cy - Math.sin(a) * r); gr.addColorStop(0, c1); gr.addColorStop(.5, '#fff'); gr.addColorStop(1, c2); g.fillStyle = gr; g.fillRect(b.x0 - 2, b.y0 - 2, b.w + 4, b.h + 4); }); }
+  else if (kind === 'beam') { // light pours out like a projector
+    halo('#fffbe6', 16 * U, .9 * k); clipIn(() => { g.fillStyle = '#fffdf2'; g.fillRect(b.x0 - 2, b.y0 - 2, b.w + 4, b.h + 4); });
+    g.save(); g.globalCompositeOperation = 'lighter'; const len = Math.max(cv.width, cv.height) * .9 * k, spread = (part === 'mouth' ? .5 : .28);
+    const dir = part === 'mouth' ? Math.PI / 2 : -Math.PI / 2 + (idx ? .35 : -.35), gr = g.createRadialGradient(b.cx, b.cy, r * .5, b.cx, b.cy, len);
+    gr.addColorStop(0, `rgba(255,250,220,${.45 * k})`); gr.addColorStop(1, 'rgba(255,250,220,0)'); g.fillStyle = gr;
+    g.beginPath(); g.moveTo(b.cx, b.cy); g.lineTo(b.cx + Math.cos(dir - spread) * len, b.cy + Math.sin(dir - spread) * len); g.lineTo(b.cx + Math.cos(dir + spread) * len, b.cy + Math.sin(dir + spread) * len); g.closePath(); g.fill(); g.restore(); }
+  else if (kind === 'void') { halo(`hsl(${hue},100%,55%)`, 22 * U * (.7 + .3 * Math.sin(t * 5)), .9 * k); clipIn(() => { g.fillStyle = '#000'; g.fillRect(b.x0 - 2, b.y0 - 2, b.w + 4, b.h + 4); const pp = P => { g.fillStyle = `hsl(${hue},100%,70%)`; g.beginPath(); g.arc(b.cx, b.cy, Math.max(.8, r * .18), 0, 7); g.fill(); }; if (part === 'eye') pp(); }); }
 }
 
 /* ---------- shy mode ---------- */
