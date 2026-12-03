@@ -764,6 +764,7 @@ function silhouette(now) {
     if (res && res.close) res.close();
   } catch (e) { ok = false; }
   if (!ok) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); return; }
+  if (S.shyStyle && S.shyStyle !== 'backlit') { shyStyled(W, H, now); shyLabel(W, H); return; }
   // blown-out background with a hot backlight behind the person
   g.imageSmoothingEnabled = true; g.drawImage(lo, 0, 0, W, H);
   g.globalCompositeOperation = 'screen'; g.fillStyle = 'rgba(235,240,255,0.62)'; g.fillRect(0, 0, W, H);
@@ -779,9 +780,61 @@ function silhouette(now) {
   px.globalCompositeOperation = 'source-in'; px.fillStyle = '#070707'; px.fillRect(0, 0, W, H); px.globalCompositeOperation = 'source-over';
   g.globalAlpha = .55; g.drawImage(sil.p, -W * .012, -H * .012, W * 1.024, H * 1.024); g.globalAlpha = 1;
   g.drawImage(sil.p, 0, 0);
-  // lower-third
+  shyLabel(W, H);
+}
+const SHY_STYLES = ['backlit', 'static', 'neon', 'thermal', 'pixel', 'smoke', 'negative'];
+const SHY_LABELS = ['IDENTITY PROTECTED', 'ANONYMOUS SOURCE', 'WITNESS', 'VOICE ALTERED', 'NAME WITHHELD', 'INFORMANT'];
+function rollShy() { let k; do { k = SHY_STYLES[Math.random() * SHY_STYLES.length | 0]; } while (k === S.shyStyle); S.shyStyle = k; S.shyHue = Math.random() * 360 | 0; S.shyLabel = SHY_LABELS[Math.random() * SHY_LABELS.length | 0]; }
+// person mask (alpha) at output size into sil.p, optionally grown or pixelated
+function shyMask(W, H, grow, block) {
+  if (sil.p.width !== W || sil.p.height !== H) { sil.p.width = W; sil.p.height = H; }
+  const px = sil.px; px.globalCompositeOperation = 'source-over'; px.clearRect(0, 0, W, H);
+  if (block) { const bw = Math.max(4, Math.round(W / block)), bh = Math.max(4, Math.round(H / block));
+    if (!sil.q) { sil.q = document.createElement('canvas'); sil.qx = sil.q.getContext('2d'); } sil.q.width = bw; sil.q.height = bh; sil.qx.clearRect(0, 0, bw, bh); sil.qx.drawImage(sil.m, 0, 0, bw, bh);
+    px.imageSmoothingEnabled = false; px.drawImage(sil.q, 0, 0, W, H); px.imageSmoothingEnabled = true; return px; }
+  px.imageSmoothingEnabled = true; const gr = grow || 1; px.drawImage(sil.m, -W * (gr - 1) / 2, -H * (gr - 1) / 2, W * gr, H * gr); px.drawImage(sil.m, 0, 0, W, H); return px;
+}
+function fillMask(px, W, H, paint) { px.globalCompositeOperation = 'source-in'; paint(px); px.globalCompositeOperation = 'source-over'; }
+function shyNoise(w, h) { if (!sil.n) { sil.n = document.createElement('canvas'); sil.nx = sil.n.getContext('2d'); } sil.n.width = w; sil.n.height = h;
+  const im = sil.nx.createImageData(w, h), d = im.data; for (let i = 0; i < d.length; i += 4) { const v = Math.random() * 255 | 0; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } sil.nx.putImageData(im, 0, 0); return sil.n; }
+function shyStyled(W, H, now) {
+  const st = S.shyStyle, hue = S.shyHue || 200, t = now / 1000;
+  g.save(); g.imageSmoothingEnabled = true;
+  if (st === 'static') { // you're made of TV static, room is dim
+    g.drawImage(lo, 0, 0, W, H); g.fillStyle = 'rgba(0,0,0,.72)'; g.fillRect(0, 0, W, H);
+    const px = shyMask(W, H, 1.04), nz = shyNoise(Math.round(W / 2), Math.round(H / 2));
+    fillMask(px, W, H, p => { p.imageSmoothingEnabled = false; p.drawImage(nz, 0, 0, W, H); p.imageSmoothingEnabled = true; p.globalCompositeOperation = 'source-atop'; p.fillStyle = 'rgba(0,0,0,' + (0.25 + 0.1 * Math.sin(t * 9)) + ')'; p.fillRect(0, (t * 60) % H, W, H * .08); });
+    g.drawImage(sil.p, 0, 0);
+  } else if (st === 'neon') { // black room, glowing outline
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    const px = shyMask(W, H, 1.1), col = `hsl(${(hue + t * 40) % 360},100%,60%)`;
+    fillMask(px, W, H, p => { p.fillStyle = col; p.fillRect(0, 0, W, H); });
+    g.filter = 'blur(' + Math.max(2, W / 60) + 'px)'; g.drawImage(sil.p, 0, 0); g.drawImage(sil.p, 0, 0); g.filter = 'none';
+    const px2 = shyMask(W, H, 0.97); fillMask(px2, W, H, p => { p.fillStyle = '#000'; p.fillRect(0, 0, W, H); }); g.drawImage(sil.p, 0, 0);
+  } else if (st === 'thermal') { // heat-camera blob
+    const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#05062a'); bg.addColorStop(1, '#0d1a5a'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const px = shyMask(W, H, 1.12), cx = (sil.cx || .5) * W, cy = (sil.cy || .45) * H;
+    fillMask(px, W, H, p => { const gr = p.createRadialGradient(cx, cy * .85, 0, cx, cy, Math.max(W, H) * .55);
+      gr.addColorStop(0, '#fffbe0'); gr.addColorStop(.18, '#ffe23a'); gr.addColorStop(.4, '#ff7a12'); gr.addColorStop(.65, '#d81b5a'); gr.addColorStop(1, '#5a1a9a'); p.fillStyle = gr; p.fillRect(0, 0, W, H); });
+    g.filter = 'blur(' + Math.max(1.5, W / 90) + 'px)'; g.drawImage(sil.p, 0, 0); g.filter = 'none';
+  } else if (st === 'pixel') { // chunky blocky silhouette over a washed-out room
+    g.drawImage(lo, 0, 0, W, H); g.globalCompositeOperation = 'screen'; g.fillStyle = 'rgba(235,240,255,.55)'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+    const px = shyMask(W, H, 1, 14); fillMask(px, W, H, p => { p.fillStyle = '#0a0a0a'; p.fillRect(0, 0, W, H); }); g.drawImage(sil.p, 0, 0);
+  } else if (st === 'smoke') { // a smudge of smoke in fog
+    const bg = g.createRadialGradient(W / 2, H * .4, 0, W / 2, H * .4, Math.max(W, H) * .8); bg.addColorStop(0, '#d9dbe0'); bg.addColorStop(1, '#6b6f78'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const px = shyMask(W, H, 1.08); fillMask(px, W, H, p => { p.fillStyle = '#16171b'; p.fillRect(0, 0, W, H); });
+    g.filter = 'blur(' + Math.max(3, W / 35) + 'px)'; for (let i = 0; i < 3; i++) { g.globalAlpha = .55; g.drawImage(sil.p, Math.sin(t * 2.1 + i * 2) * W * .015, Math.cos(t * 1.7 + i) * H * .015 - i * H * .01); }
+    g.filter = 'none'; g.globalAlpha = 1;
+  } else if (st === 'negative') { // white cut-out in a black room, room shows faintly inverted
+    g.drawImage(lo, 0, 0, W, H); g.globalCompositeOperation = 'difference'; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+    g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(0, 0, W, H);
+    const px = shyMask(W, H, 1.05); fillMask(px, W, H, p => { p.fillStyle = '#f4f4f0'; p.fillRect(0, 0, W, H); }); g.drawImage(sil.p, 0, 0);
+  }
+  g.restore();
+}
+function shyLabel(W, H) {
   const U = Math.min(W, H) / 144, fs = Math.round(8.5 * U);
-  g.font = fs + 'px Anton, Impact, sans-serif'; const label = 'IDENTITY PROTECTED', tw = g.measureText(label).width;
+  g.font = fs + 'px Anton, Impact, sans-serif'; const label = S.shyLabel || 'IDENTITY PROTECTED', tw = g.measureText(label).width;
   g.fillStyle = 'rgba(0,0,0,.72)'; g.fillRect(W / 2 - tw / 2 - 6 * U, 5 * U, tw + 12 * U, fs + 5 * U);
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, W / 2, 5 * U + (fs + 5 * U) / 2 + U * .4);
 }
@@ -886,7 +939,7 @@ function shyBar(f, t) {
 function setShyUI() { $('shyBtn').setAttribute('aria-pressed', String(S.shy)); }
 $('shyBtn').addEventListener('click', async () => {
   if (S.recorder) return;
-  S.shy = !S.shy; setShyUI();
+  S.shy = !S.shy; if (S.shy) rollShy(); setShyUI();
   try { localStorage.setItem('faceme.shy', S.shy ? '1' : '0'); } catch (e) {}
   if (S.shy && !S.seg) {
     $('shyBtn').classList.add('loading');
@@ -1338,11 +1391,14 @@ function muxAll(st, bleeps, vlist) {
   const mux = new WebMMuxer.Muxer({ target, video: { codec: 'V_VP8', width: st.W, height: st.H, frameRate: FPS }, audio: (st.audioCfg && st.a.length) ? st.audioCfg : undefined, firstTimestampBehavior: 'offset' });
   const V0 = V.length ? V[0][0].timestamp : 0, A0 = st.a.length ? st.a[0][0].timestamp : 0;
   let bk = 0;
-  const on = (bleeps || []).filter(b => b.on), pk = st.bleepPk || [];
+  const on = (bleeps || []).filter(b => b.on), pk = st.bleepPk || [], fxPk = st.fxPk || {};
   const aList = st.a.map(([ch, meta]) => {
     if (on.length && pk.length) {
       const rel = (ch.timestamp - A0) / 1e6, end = rel + (ch.duration || 20000) / 1e6;
-      if (on.some(b => end > b.s && rel < b.e)) return [new EncodedAudioChunk({ type: 'key', timestamp: ch.timestamp, duration: ch.duration || 20000, data: pk[bk++ % pk.length] }), meta];
+      const b = on.find(b => end > b.s && rel < b.e);
+      if (b) { const set = (fxPk[b.fx] && fxPk[b.fx].length) ? fxPk[b.fx] : pk, i = Math.max(0, Math.floor((rel - b.s) / 0.02));
+        const data = b.fx === 'boom' ? set[Math.min(i, set.length - 1)] : set[i % set.length]; bk++;
+        return [new EncodedAudioChunk({ type: 'key', timestamp: ch.timestamp, duration: ch.duration || 20000, data }), meta]; }
     }
     return [ch, meta];
   });
@@ -1377,7 +1433,7 @@ async function finishWC() {
       else {
         if (S.bleepOn) {
           bleeps = swearsFrom(st, words);
-          if (bleeps.length && st.encCfg) st.bleepPk = await makeBleepPackets(st.encCfg);
+          if (bleeps.length && st.encCfg) { st.fxPk = await makeFxPackets(st.encCfg); st.bleepPk = st.fxPk.bleep; }
           if (bleeps.length) { $('scanText').textContent = 'Covering mouths…'; try { st.vCens = await censorVideo(st, bleeps); } catch (e) { console.error(e); } }
         } else bleeps = null;
         st.gifBleeps = bleeps;
@@ -1507,9 +1563,15 @@ async function transcribe(st) {
   st.words = ((res && res.chunks) || []).map(w => ({ text: (w.text || '').trim(), ws: w.timestamp[0], we: w.timestamp[1] == null ? w.timestamp[0] + 0.45 : w.timestamp[1] })).filter(w => w.text);
   return st.words;
 }
+const SWEAR_FX = ['boom', 'bleep', 'horn', 'zap'];
 function swearsFrom(st, words) {
   const m = st.mic;
-  return words.filter(w => isSwear(w.text)).map(w => ({ word: w.text, at: w.ws, s: m.ac0 + w.ws - st.destAc - 0.15, e: m.ac0 + w.we - st.destAc + 0.12, on: true }));
+  let last = '';
+  return words.filter(w => isSwear(w.text)).map(w => {
+    let fx; do { fx = SWEAR_FX[Math.random() * SWEAR_FX.length | 0]; } while (fx === last && SWEAR_FX.length > 1); last = fx;
+    const s = m.ac0 + w.ws - st.destAc - 0.15, e = m.ac0 + w.we - st.destAc + 0.12;
+    return { word: w.text, at: w.ws, s, e: fx === 'boom' ? Math.max(e, s + 0.75) : e, on: true, fx, cat: swearLabel(w.text) };
+  });
 }
 
 /* ---------- censor bar: black bar over the mouth while a bleep plays ---------- */
@@ -1549,26 +1611,73 @@ function drawMouthBar(x, src, label) {
   }
   x.restore();
 }
+// visual hit for each kind of swear reaction (drawn over the frame after the censor bar)
+function swearFx(x, src, tc, tx, kind, el) {
+  const W = src.width, H = src.height; if (el < -0.05) return;
+  if (kind === 'boom') {
+    const k = Math.exp(-el * 6), sh = W * 0.05 * k, z = 1 + 0.1 * k;
+    tx.clearRect(0, 0, W, H); tx.drawImage(src, 0, 0);
+    x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
+    x.drawImage(tc, (Math.random() - .5) * 2 * sh - W * (z - 1) / 2, (Math.random() - .5) * 2 * sh - H * (z - 1) / 2, W * z, H * z);
+    if (el < 0.12) { x.fillStyle = `rgba(255,245,220,${0.9 * (1 - el / 0.12)})`; x.fillRect(0, 0, W, H); }
+    if (el < 0.35) { const a = 1 - el / 0.35; x.save(); x.strokeStyle = `rgba(255,200,80,${a})`; x.lineWidth = Math.max(1, W / 90);
+      for (let i = 0; i < 14; i++) { const t = i / 14 * Math.PI * 2 + i, r0 = W * (0.15 + el), r1 = r0 + W * 0.25 * a; x.beginPath(); x.moveTo(W / 2 + Math.cos(t) * r0, H / 2 + Math.sin(t) * r0); x.lineTo(W / 2 + Math.cos(t) * r1, H / 2 + Math.sin(t) * r1); x.stroke(); }
+      x.restore(); }
+  } else if (kind === 'horn') {
+    if (Math.floor(el / 0.09) % 2 === 0) { x.save(); x.globalCompositeOperation = 'difference'; x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.restore(); }
+    const s = 1 + 0.04 * Math.sin(el * 40); tx.clearRect(0, 0, W, H); tx.drawImage(src, 0, 0); x.drawImage(tc, -W * (s - 1) / 2, -H * (s - 1) / 2, W * s, H * s);
+  } else if (kind === 'zap') {
+    try { const im = x.getImageData(0, 0, W, H), d = im.data, o = new Uint8ClampedArray(d), sh = Math.round(W * 0.03) + (Math.random() * 3 | 0);
+      for (let y = 0; y < H; y++) { const jump = Math.random() < 0.08 ? Math.round((Math.random() - .5) * W * 0.2) : 0;
+        for (let xx = 0; xx < W; xx++) { const i = (y * W + xx) * 4, xr = Math.min(W - 1, Math.max(0, xx + sh + jump)), xb = Math.min(W - 1, Math.max(0, xx - sh + jump));
+          d[i] = o[(y * W + xr) * 4]; d[i + 2] = o[(y * W + xb) * 4 + 2]; d[i + 1] = o[(y * W + Math.min(W - 1, Math.max(0, xx + jump))) * 4 + 1]; } }
+      x.putImageData(im, 0, 0); } catch (e) {}
+    x.fillStyle = 'rgba(120,200,255,.18)'; for (let y = 0; y < H; y += 3) x.fillRect(0, y, W, 1);
+  }
+}
+// running count of swears by kind, down the left side
+const TALLY_COL = { RACIST: '#ff3b3b', HOMOPHOBIC: '#d65cff', ABLEIST: '#ff9a1f', VULGAR: '#ffd21f', INAPPROPRIATE: '#4fb6ff' };
+function drawTally(x, W, H, list, r) {
+  const counts = {}, lastAt = {}, order = [];
+  list.forEach(b => { if (b.s <= r) { const c = b.cat || swearLabel(b.word); if (!counts[c]) order.push(c); counts[c] = (counts[c] || 0) + 1; lastAt[c] = b.s; } });
+  if (!order.length) return;
+  const U = Math.min(W, H) / 144, fs = Math.round(7.5 * U), rh = fs + 5 * U; let y = H * 0.2;
+  x.save(); x.textBaseline = 'middle';
+  order.forEach(c => {
+    const age = r - lastAt[c], pop = age < 0.35 ? 1 + 0.35 * (1 - age / 0.35) : 1;
+    x.font = fs + 'px Anton, Impact, sans-serif'; const label = c + ' ×' + counts[c], tw = x.measureText(label).width;
+    x.save(); x.translate(3 * U, y + rh / 2); x.scale(pop, pop);
+    x.fillStyle = 'rgba(0,0,0,.72)'; x.fillRect(0, -rh / 2, tw + 9 * U, rh);
+    x.fillStyle = TALLY_COL[c] || '#fff'; x.fillRect(0, -rh / 2, 2.5 * U, rh);
+    x.fillStyle = age < 0.35 ? (TALLY_COL[c] || '#fff') : '#fff'; x.textAlign = 'left'; x.fillText(label, 5 * U, U * .4);
+    x.restore(); y += rh + 2 * U;
+  });
+  x.restore();
+}
 async function censorVideo(st, bleeps) {
   const on = (bleeps || []).filter(b => b.on);
   if (!on.length || !window.VideoDecoder || !st.v.length) return st.v;
-  const key = on.map(b => b.at).join(',');
+  const key = on.map(b => b.at + b.fx).join(',');
   st.censCache = st.censCache || {}; if (st.censCache[key]) return st.censCache[key];
   try { await loadShy(); } catch (e) {}
   const V0 = st.v[0][0].timestamp, hit = ts => { const r = (ts - V0) / 1e6; return on.find(b => r >= b.s - 0.05 && r <= b.e + 0.05) || null; };
+  const dur = (st.v[st.v.length - 1][0].timestamp - V0) / 1e6, first0 = Math.min(...on.map(b => b.s));
+  const tallyAt = r => r >= first0 - 0.05 && r < dur - OUTRO, needs = ts => hit(ts) || tallyAt((ts - V0) / 1e6);
+  const fxc = document.createElement('canvas'); fxc.width = st.W; fxc.height = st.H; const fxx = fxc.getContext('2d', { willReadFrequently: true });
   const gops = []; let cur = null;
   st.v.forEach(([ch], i) => { if (!cur || ch.type === 'key') { cur = { a: i, b: i }; gops.push(cur); } else cur.b = i; });
   const out = st.v.slice(), cc = document.createElement('canvas'); cc.width = st.W; cc.height = st.H;
   const cx = cc.getContext('2d', { willReadFrequently: true });
   for (const gp of gops) {
-    let any = false; for (let i = gp.a; i <= gp.b; i++) if (hit(st.v[i][0].timestamp)) { any = true; break; }
+    let any = false; for (let i = gp.a; i <= gp.b; i++) if (needs(st.v[i][0].timestamp)) { any = true; break; }
     if (!any) continue;
     const got = []; let err = null, first = true; resetMouth();
     const enc = new VideoEncoder({ output: (ch, meta) => got.push(ch), error: e => { err = e; } });
     enc.configure({ codec: 'vp8', width: st.W, height: st.H, bitrate: 160000, bitrateMode: 'constant', framerate: FPS });
     const dec = new VideoDecoder({ output: fr => {
       try { cx.drawImage(fr, 0, 0, st.W, st.H); const ts = fr.timestamp, du = fr.duration || Math.round(1e6 / FPS); fr.close();
-        const hb = hit(ts); if (hb) drawMouthBar(cx, cc, swearLabel(hb.word));
+        const hb = hit(ts), r = (ts - V0) / 1e6; if (hb) { drawMouthBar(cx, cc, swearLabel(hb.word)); swearFx(cx, cc, fxc, fxx, hb.fx, r - hb.s); }
+        if (tallyAt(r)) drawTally(cx, st.W, st.H, on, r);
         const vf = new VideoFrame(cc, { timestamp: ts, duration: du }); enc.encode(vf, { keyFrame: first }); first = false; vf.close(); }
       catch (e) { err = e; try { fr.close(); } catch (e2) {} }
     }, error: e => { err = e; } });
@@ -1708,14 +1817,29 @@ async function buildGif(st, words) {
   gif.finish();
   return new Blob([gif.bytes()], { type: 'image/gif' });
 }
-async function makeBleepPackets(cfg) {
+// swear reaction sounds, each pre-encoded once as opus packets that replace the speech
+const FX_SOUNDS = {
+  bleep: t => 0.5 * Math.sin(2 * Math.PI * 1000 * t),
+  boom: t => { const n = Math.random() * 2 - 1, f = 48 + 110 * Math.exp(-t * 9);
+    return Math.tanh(1.8 * (n * 0.7 * Math.exp(-t * 16) + Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 3.2) + 0.4 * Math.sin(2 * Math.PI * f * 0.5 * t) * Math.exp(-t * 2))) * 0.9; },
+  horn: t => { const sw = (f) => 2 * ((f * t) % 1) - 1, tr = 0.8 + 0.2 * Math.sin(2 * Math.PI * 9 * t);
+    return Math.tanh(1.4 * (sw(233) + sw(294) + sw(349)) * 0.33 * tr) * 0.75; },
+  zap: t => { const p = t % 0.28, f = 120 + 2200 * Math.exp(-p * 14); return 0.55 * Math.sign(Math.sin(2 * Math.PI * f * p)) * Math.exp(-p * 3); }
+};
+async function makeFxPackets(cfg) {
+  const out = {};
+  for (const k of Object.keys(FX_SOUNDS)) { try { out[k] = await makeBleepPackets(cfg, FX_SOUNDS[k]); } catch (e) { console.warn('fx sound', k, e); } }
+  return out;
+}
+async function makeBleepPackets(cfg, fn) {
+  fn = fn || FX_SOUNDS.bleep;
   const out = [];
   const enc = new AudioEncoder({ output: ch => { const d = new Uint8Array(ch.byteLength); ch.copyTo(d); out.push(d); }, error: e => console.error(e) });
   enc.configure(cfg);
-  const sr = cfg.sampleRate, nch = cfg.numberOfChannels, total = Math.round(sr * 1.5), fr = Math.round(sr / 50);
+  const sr = cfg.sampleRate, nch = cfg.numberOfChannels, pre = 3 * Math.round(sr / 50), total = Math.round(sr * 1.5) + pre, fr = Math.round(sr / 50);
   for (let off = 0; off < total; off += fr) {
     const len = Math.min(fr, total - off), data = new Float32Array(len * nch);
-    for (let c = 0; c < nch; c++) for (let i = 0; i < len; i++) data[c * len + i] = 0.5 * Math.sin(2 * Math.PI * 1000 * (off + i) / sr);
+    for (let i = 0; i < len; i++) { const q = off + i - pre, v = q < 0 ? 0 : fn(q / sr); for (let c = 0; c < nch; c++) data[c * len + i] = v; }
     const ad = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: len, numberOfChannels: nch, timestamp: Math.round(off / sr * 1e6), data });
     enc.encode(ad); ad.close();
   }
@@ -1736,7 +1860,7 @@ function renderBleeps() {
   bl.forEach(b => {
     const c = document.createElement('button'); c.className = 'chip'; c.setAttribute('aria-pressed', String(b.on));
     const w = b.word.replace(/[^a-zA-Z*]/g, '');
-    c.textContent = fmt(b.at) + ' ' + (w ? w[0] + '*'.repeat(Math.max(1, w.length - 1)) : '***');
+    c.textContent = ({ boom: '💥 ', horn: '📯 ', zap: '⚡ ', bleep: '🔇 ' }[b.fx] || '') + fmt(b.at) + ' ' + (w ? w[0] + '*'.repeat(Math.max(1, w.length - 1)) : '***');
     c.setAttribute('aria-label', (b.on ? 'Bleeped' : 'Not bleeped') + ' at ' + fmt(b.at) + '. Tap to toggle.');
     c.addEventListener('click', () => {
       b.on = !b.on;
@@ -1908,7 +2032,7 @@ $('recBtn').addEventListener('click', async () => {
   drawCam(t0, t0 / 1000); takeSnap();
   S.recLink = S.ev ? S.ev.link : ''; if (S.ev) planEvidence(); S.thumb = S.ev ? 'thisyou' : pickThumb(); drawThumb(); S.thumbUntil = t0 + THUMB * 1000;
   if (await startAnyRecording()) {
-    S.avatar = ''; S.introKind = INTROS.pick(); S.slotted = false; S.introStart = t0 + THUMB * 1000;
+    S.avatar = ''; if (S.shy) rollShy(); S.introKind = INTROS.pick(); S.slotted = false; S.introStart = t0 + THUMB * 1000;
     try { INTROS.sound(S.introKind, THUMB); } catch (e) { console.error(e); }
     setRecUI(true);
     if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {}
