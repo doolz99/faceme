@@ -40,6 +40,15 @@ button:disabled{cursor:default;opacity:.55}
 .ibtn{position:absolute;top:8px;height:40px;min-width:40px;border-radius:8px;border:1px solid rgba(255,255,255,.4);background:linear-gradient(rgba(255,255,255,.3),rgba(255,255,255,.08));display:flex;align-items:center;justify-content:center;color:#fff}
 .ibtn svg{width:20px;height:20px}
 #flipBtn{right:8px}
+.ibtn.bl{top:auto;bottom:8px;left:8px}
+.ibtn.br{top:auto;bottom:8px;right:8px;padding:0 11px;font-family:Anton,Impact,sans-serif;font-size:18px}
+.ibtn.on{border-color:#8f1450;background:linear-gradient(#ffa3c8,#ff5c9a 50%,#e8407f 51%,#ff6fa5)}
+.modal{position:fixed;inset:0;z-index:40;background:rgba(10,14,20,.82);display:flex;align-items:center;justify-content:center;padding:16px}
+.mcard{width:min(520px,100%);max-height:100%;overflow:auto;background:#fff;border:1px solid #c5d3df;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px}
+#cropCv{width:100%;max-height:58vh;object-fit:contain;touch-action:none;border-radius:6px;background:#111;display:block;cursor:crosshair}
+.mcard input{height:46px;border:1px solid #c5d3df;border-radius:8px;padding:0 12px;font-size:16px;font-family:inherit;width:100%}
+#capIn{font-family:Anton,Impact,sans-serif;font-size:22px;text-transform:uppercase;letter-spacing:1px}
+.err{min-height:20px;text-align:center;font-weight:700;color:#a12a2a}
 #shyBtn{left:8px;padding:0 12px;font-family:Anton,Impact,sans-serif;font-size:18px;letter-spacing:1px}
 #shyBtn[aria-pressed="true"]{border-color:#8f1450;background:linear-gradient(#ffa3c8,#ff5c9a 50%,#e8407f 51%,#ff6fa5);text-shadow:0 -1px 0 rgba(0,0,0,.3)}
 #shyBtn.loading{animation:pulse .8s ease-in-out infinite}
@@ -91,6 +100,10 @@ button:disabled{cursor:default;opacity:.55}
         <button class="ibtn" id="flipBtn" aria-label="Flip camera">
           <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5.2-2"/><path d="M15 13a3 3 0 0 1-5.2 2"/></svg>
         </button>
+        <button class="ibtn bl" id="evBtn" aria-label="Add a message screenshot">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h7M7 17l3-2"/></svg>
+        </button>
+        <button class="ibtn br" id="capBtn" aria-label="Add thumbnail text">Aa</button>
         <div class="screen-msg" id="screenMsg" hidden><span id="msgText"></span>
           <button class="gbtn grey" id="msgRetry" style="width:64px;height:48px" aria-label="Try again">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
@@ -114,6 +127,29 @@ button:disabled{cursor:default;opacity:.55}
       </div>
     </div>
   </main>
+
+  <div class="modal" id="evModal" hidden>
+    <div class="mcard">
+      <canvas id="cropCv" aria-label="Drag to crop the message"></canvas>
+      <input id="evLink" type="url" inputmode="url" autocomplete="off" placeholder="🔗 message link (optional)">
+      <div class="err" id="evErr" role="alert"></div>
+      <div class="row">
+        <button class="gbtn grey" id="evDel" aria-label="Remove screenshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+        <button class="gbtn grey" id="evCancel" aria-label="Cancel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <button class="gbtn green" id="evOk" aria-label="Use this screenshot"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></button>
+      </div>
+    </div>
+  </div>
+  <div class="modal" id="capModal" hidden>
+    <div class="mcard">
+      <input id="capIn" maxlength="28" autocomplete="off" placeholder="THUMBNAIL TEXT" aria-label="Thumbnail text">
+      <div class="row two">
+        <button class="gbtn grey" id="capClear" aria-label="Clear text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <button class="gbtn green" id="capOk" aria-label="Save text"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></button>
+      </div>
+    </div>
+  </div>
+  <input type="file" id="evFile" accept="image/*" hidden>
 </div>
 
 <video id="cam" class="offscreen" autoplay playsinline muted></video>
@@ -208,6 +244,7 @@ function introSound(kind, delay) {
   if (kind === 'laser') { for (let i = 0; i < 3; i++) tone('square', 1800, t + i * 0.2, 0.17, 0.22, 110); tone('sawtooth', 90, t, 0.6, 0.15, 40); }
   if (kind === 'boom') { noise(t, 1.3, 0.9, 4000, 150); tone('sine', 110, t, 0.7, 0.9, 32); }
 }
+function shutter(v) { if (!A.ac) return; const t = A.ac.currentTime + 0.005; noise(t, 0.05, 0.9 * v, 9000, 2500); tone('square', 1800, t, 0.025, 0.25 * v, 700); noise(t + 0.07, 0.06, 0.7 * v, 7000, 1500); }
 function thunk() { const t = A.ac.currentTime + 0.01; tone('sine', 170, t, 0.16, 0.8, 45); noise(t, 0.05, 0.5, 6000, 800); }
 const O = { pop: 0.15, x0: 0.6, xg: 0.25, fall: 1.35, land: 1.7, end: 2.1 };
 function outroSound() {
@@ -488,6 +525,18 @@ function drawThumb() {
       g.save(); g.translate(bx, H * 0.88); if (col === '#e8262b') g.rotate(2.36); g.fillStyle = '#fff';
       rr(-6 * U, -2 * U, 12 * U, 4 * U, 2 * U); g.fill(); g.restore();
     }
+  } else if (k === 'thisyou') {
+    g.fillStyle = '#2c3540'; g.fillRect(0, 0, W, H);
+    const c = S.ev.cv, maxW = W * 0.6, maxH = H * 0.6, kk = Math.min(maxW / c.width, maxH / c.height), mw = c.width * kk, mh = c.height * kk;
+    const mx = 5 * U + (maxW - mw) / 2, my = (H * 0.72 - mh) / 2 + 4 * U;
+    g.drawImage(c, mx, my, mw, mh); g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(mx, my, mw, mh);
+    const lr = Math.max(8 * U, Math.min(mw, mh) * 0.38), lx = mx + mw * 0.55, ly = my + mh * 0.5;
+    g.beginPath(); g.arc(lx, ly, lr, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 3 * U; g.stroke();
+    g.beginPath(); g.moveTo(lx + lr * 0.7, ly + lr * 0.7); g.lineTo(lx + lr * 1.35, ly + lr * 1.35); g.strokeStyle = '#000'; g.lineWidth = 5 * U; g.stroke();
+    const fr = Math.min(W * 0.17, H * 0.24), fx = W - fr - 6 * U, fy = H * 0.38;
+    g.save(); g.beginPath(); g.arc(fx, fy, fr, 0, 7); g.clip(); snapInto(fx - fr, fy - fr, fr * 2, fr * 2, 1.4); g.restore();
+    g.beginPath(); g.arc(fx, fy, fr, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 2.5 * U; g.stroke();
+    tw('THIS YOU?', W / 2, H * 0.86, 26 * U);
   } else if (k === 'wanted') {
     g.fillStyle = '#e8d3a2'; g.fillRect(0, 0, W, H);
     g.strokeStyle = '#7a5a2c'; g.lineWidth = 2 * U; g.strokeRect(4 * U, 4 * U, W - 8 * U, H - 8 * U);
@@ -500,8 +549,131 @@ function drawThumb() {
     g.strokeStyle = '#4a2f12'; g.lineWidth = 2 * U; g.strokeRect(fx, fy, fw, fw);
     g.fillStyle = '#4a2f12'; g.font = Math.round(20 * U) + 'px Anton, Impact, sans-serif'; g.fillText('FACE ME', W / 2, fy + fw + 14 * U);
   }
+  if (S.caption) {
+    g.font = '10px Anton, Impact, sans-serif'; const w10 = g.measureText(S.caption).width;
+    const size = Math.min(26 * U, (W - 10 * U) / Math.max(1, w10) * 10);
+    tw(S.caption, W / 2, size * 0.7 + 3 * U, size, '#fff');
+  }
   g.restore();
 }
+
+/* ---------- evidence (message screenshot) ---------- */
+const E = { img: null, crop: null, drag: null };
+const cropCv = $('cropCv'), cg = cropCv.getContext('2d');
+function openEv(file) {
+  if (!file || !/^image\//.test(file.type)) return;
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => {
+    E.img = img; E.crop = { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
+    const k = Math.min(1, 900 / img.naturalWidth); cropCv.width = Math.round(img.naturalWidth * k); cropCv.height = Math.round(img.naturalHeight * k);
+    $('evErr').textContent = ''; $('evLink').value = S.ev ? S.ev.link : ''; $('evDel').hidden = !S.ev;
+    $('evModal').hidden = false; drawCrop(); URL.revokeObjectURL(url);
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); toast('Can’t open that image'); };
+  img.src = url;
+}
+function drawCrop() {
+  const img = E.img, k = cropCv.width / img.naturalWidth, c = E.crop;
+  cg.drawImage(img, 0, 0, cropCv.width, cropCv.height);
+  cg.fillStyle = 'rgba(0,0,0,0.55)'; cg.fillRect(0, 0, cropCv.width, cropCv.height);
+  cg.drawImage(img, c.x, c.y, c.w, c.h, c.x * k, c.y * k, c.w * k, c.h * k);
+  cg.setLineDash([6, 4]); cg.strokeStyle = '#fff'; cg.lineWidth = 2; cg.strokeRect(c.x * k + 1, c.y * k + 1, c.w * k - 2, c.h * k - 2); cg.setLineDash([]);
+}
+function cropPt(e) {
+  const r = cropCv.getBoundingClientRect(), img = E.img;
+  const sc = Math.min(r.width / cropCv.width, r.height / cropCv.height), dw = cropCv.width * sc, dh = cropCv.height * sc;
+  const ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
+  return { x: Math.max(0, Math.min(img.naturalWidth, (e.clientX - ox) / dw * img.naturalWidth)), y: Math.max(0, Math.min(img.naturalHeight, (e.clientY - oy) / dh * img.naturalHeight)) };
+}
+cropCv.addEventListener('pointerdown', e => { if (!E.img) return; cropCv.setPointerCapture(e.pointerId); E.drag = cropPt(e); });
+cropCv.addEventListener('pointermove', e => {
+  if (!E.drag) return; const p = cropPt(e), a = E.drag;
+  const w = Math.abs(p.x - a.x), h = Math.abs(p.y - a.y);
+  if (w > 12 && h > 12) { E.crop = { x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w, h }; drawCrop(); }
+});
+cropCv.addEventListener('pointerup', () => { E.drag = null; });
+function looksLikeMessage(c) {
+  const w = 160, h = Math.max(8, Math.min(800, Math.round(c.height * w / c.width)));
+  const t = document.createElement('canvas'); t.width = w; t.height = h; const x = t.getContext('2d', { willReadFrequently: true });
+  x.drawImage(c, 0, 0, w, h); const a = x.getImageData(0, 0, w, h).data, n = w * h;
+  const counts = new Map();
+  for (let i = 0; i < a.length; i += 4) { const key = (a[i] >> 4) << 8 | (a[i + 1] >> 4) << 4 | (a[i + 2] >> 4); counts.set(key, (counts.get(key) || 0) + 1); }
+  const sorted = [...counts.entries()].sort((p, q) => q[1] - p[1]);
+  const domShare = sorted[0][1] / n, top8 = sorted.slice(0, 8).reduce((s, e) => s + e[1], 0) / n;
+  const dk = sorted[0][0], dr = (dk >> 8) * 17, dg = ((dk >> 4) & 15) * 17, db = (dk & 15) * 17, dl = dr * 0.3 + dg * 0.59 + db * 0.11;
+  let inkTotal = 0, bands = 0, inBand = false;
+  for (let y = 0; y < h; y++) {
+    let ink = 0;
+    for (let xx = 0; xx < w; xx++) { const i = (y * w + xx) * 4, l = a[i] * 0.3 + a[i + 1] * 0.59 + a[i + 2] * 0.11; if (Math.abs(l - dl) > 60) ink++; }
+    inkTotal += ink; const on = ink / w > 0.03;
+    if (on && !inBand) bands++; inBand = on;
+  }
+  const inkFrac = inkTotal / n;
+  return domShare >= 0.3 && top8 >= 0.55 && bands >= 1 && inkFrac >= 0.008 && inkFrac <= 0.5;
+}
+function setEvUI() { $('evBtn').classList.toggle('on', !!S.ev); }
+$('evBtn').addEventListener('click', () => { if (S.recorder) return; if (S.ev && S.ev.src) openEv(S.ev.src); else $('evFile').click(); });
+$('evFile').addEventListener('change', () => { const f = $('evFile').files && $('evFile').files[0]; $('evFile').value = ''; if (f) openEv(f); });
+document.addEventListener('paste', e => {
+  if (S.recorder || !$('evModal').hidden || !$('capModal').hidden) return;
+  const it = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.type.startsWith('image/'));
+  if (it) { e.preventDefault(); openEv(it.getAsFile()); }
+});
+$('evCancel').addEventListener('click', () => { $('evModal').hidden = true; });
+$('evDel').addEventListener('click', () => { S.ev = null; setEvUI(); $('evModal').hidden = true; });
+$('evOk').addEventListener('click', async () => {
+  const img = E.img, c = E.crop; if (!img) return;
+  const k = Math.min(1, 1200 / c.w), out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(c.w * k)); out.height = Math.max(1, Math.round(c.h * k));
+  out.getContext('2d').drawImage(img, c.x, c.y, c.w, c.h, 0, 0, out.width, out.height);
+  if (!looksLikeMessage(out)) { $('evErr').textContent = 'Messages only 💬'; return; }
+  const link = $('evLink').value.trim();
+  if (link && !/^https:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/[\d@me]+\/\d+\/\d+/.test(link)) { $('evErr').textContent = 'That’s not a Discord message link'; return; }
+  const src = await new Promise(r => out.toBlob(b => r(b ? new File([b], 'msg.png', { type: 'image/png' }) : null), 'image/png'));
+  S.ev = { cv: out, link, src }; setEvUI(); $('evModal').hidden = true;
+});
+function planEvidence() {
+  const c = S.ev.cv, W = cv.width, H = cv.height, pad = 4;
+  let k = (W - pad * 2) / c.width, pageH = (H - pad * 2) / k, n = Math.ceil(c.height / pageH - 0.05);
+  if (n > 4) { n = 4; pageH = c.height / 4; k = (H - pad * 2) / pageH; }
+  const pages = []; for (let i = 0; i < n; i++) pages.push({ sy: i * pageH, sh: Math.min(pageH, c.height - i * pageH) });
+  const holds = pages.map((_, i) => (i === 0 ? 1.8 : 1.5));
+  S.evPlan = { k, pages, holds, full: holds.reduce((a, b) => a + b, 0) }; S.evPage = -1;
+}
+function cornerRect() { const c = S.ev.cv, W = cv.width, H = cv.height, kk = Math.min(W * 0.42 / c.width, H * 0.42 / c.height); return { x: 4, y: 4, w: c.width * kk, h: c.height * kk }; }
+function boxAt(r) {
+  const c = S.ev.cv;
+  g.fillStyle = '#000'; g.fillRect(r.x - 2, r.y - 2, r.w + 4, r.h + 4);
+  g.drawImage(c, r.x, r.y, r.w, r.h); g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(r.x - 0.5, r.y - 0.5, r.w + 1, r.h + 1);
+}
+function drawEvidence(now) {
+  if (!S.ev) return;
+  if (!S.recording) return boxAt(cornerRect());
+  if (!S.introStart || !S.evPlan) return;
+  const el = (now - S.introStart) / 1000 - INTRO - 0.1; if (el < 0) return;
+  const P = S.evPlan, c = S.ev.cv, W = cv.width, H = cv.height;
+  if (el < P.full) {
+    let acc = 0, i = 0; while (i < P.pages.length - 1 && el >= acc + P.holds[i]) { acc += P.holds[i]; i++; }
+    if (i !== S.evPage) { S.evPage = i; shutter(i === 0 ? 1 : 0.5); }
+    const pg = P.pages[i], dw = c.width * P.k, dh = pg.sh * P.k, dx = (W - dw) / 2, dy = (H - dh) / 2;
+    g.fillStyle = '#111'; g.fillRect(0, 0, W, H);
+    g.drawImage(c, 0, pg.sy, c.width, pg.sh, dx, dy, dw, dh);
+    const since = el - acc;
+    if (since < 0.17) { g.fillStyle = 'rgba(255,255,255,' + (i === 0 ? 0.9 : 0.5) + ')'; g.fillRect(0, 0, W, H); }
+    return;
+  }
+  const q = Math.min(1, (el - P.full) / 0.4), e = ease(q), kf = Math.min((W - 8) / c.width, (H - 8) / c.height);
+  const from = { x: (W - c.width * kf) / 2, y: (H - c.height * kf) / 2, w: c.width * kf, h: c.height * kf }, to = cornerRect();
+  if (q < 1) { g.fillStyle = 'rgba(17,17,17,' + (1 - e) + ')'; g.fillRect(0, 0, W, H); }
+  boxAt({ x: lerp(from.x, to.x, e), y: lerp(from.y, to.y, e), w: lerp(from.w, to.w, e), h: lerp(from.h, to.h, e) });
+}
+
+/* ---------- thumbnail caption ---------- */
+function setCapUI() { $('capBtn').classList.toggle('on', !!S.caption); }
+$('capBtn').addEventListener('click', () => { if (S.recorder) return; $('capIn').value = S.caption || ''; $('capModal').hidden = false; setTimeout(() => $('capIn').focus(), 50); });
+$('capOk').addEventListener('click', () => { S.caption = $('capIn').value.trim().toUpperCase().slice(0, 28); setCapUI(); $('capModal').hidden = true; });
+$('capClear').addEventListener('click', () => { S.caption = ''; setCapUI(); $('capModal').hidden = true; });
+$('capIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('capOk').click(); });
 
 /* ---------- frame loop ---------- */
 function sizeCanvas(w, h) { const p = h > w, W = p ? SHORT : LONG, H = p ? LONG : SHORT; if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } }
@@ -510,6 +682,7 @@ function draw() {
   if (S.outroStart) { drawOutro((now - S.outroStart) / 1000, t); return; }
   if (S.thumbUntil && now < S.thumbUntil) { drawThumb(); return; }
   drawCam(now, t);
+  drawEvidence(now);
   drawOverlay(now);
 }
 function drawCam(now, t) {
@@ -628,7 +801,7 @@ async function finalize() {
   const dur = (S.stoppedAt || performance.now()) - S.recStart;
   const type = ((rec.mimeType || MIME || 'video/webm').split(';')[0]) || 'video/webm';
   if (S.canvasStream) S.canvasStream.getVideoTracks().forEach(t => { try { t.stop(); } catch (e) {} });
-  S.recorder = null; S.recording = false; S.introStart = 0; S.thumbUntil = 0; S.slotted = true; S.outroStart = 0;
+  S.recorder = null; S.recording = false; S.introStart = 0; S.thumbUntil = 0; S.ev = null; S.evPlan = null; S.caption = ''; setEvUI(); setCapUI(); S.slotted = true; S.outroStart = 0;
   disconnectMic(); wake(false);
   $('app').classList.remove('recording');
   setRecUI(false);
@@ -684,7 +857,7 @@ $('recBtn').addEventListener('click', async () => {
   S.shyAnim = SHY_ANIMS[Math.random() * SHY_ANIMS.length | 0];
   const t0 = performance.now();
   drawCam(t0, t0 / 1000); takeSnap();
-  S.thumb = pickThumb(); drawThumb(); S.thumbUntil = t0 + THUMB * 1000;
+  S.recLink = S.ev ? S.ev.link : ''; if (S.ev) planEvidence(); S.thumb = S.ev ? 'thisyou' : pickThumb(); drawThumb(); S.thumbUntil = t0 + THUMB * 1000;
   if (startRecording()) {
     const AN = ['slam', 'bounce', 'spin', 'glitch', 'zoom'];
     let a; do { a = AN[Math.random() * AN.length | 0]; } while (a === S.lastAnim);
@@ -714,11 +887,13 @@ function showResult(blob, type) {
   $('studio').hidden = true; $('result').hidden = false;
 }
 const siteLink = () => /^https?:$/.test(location.protocol) ? location.origin + location.pathname.replace(/index\.html$/, '') : 'https://doolz99.github.io/faceme/';
+const SHARE_LINES = ['face me', 'watch with sound 🔊', 'I said what I said', 'no thoughts, just face', 'stop typing. face me', 'sound on 🔊'];
+const shareText = () => (S.recLink ? '↪ ' + S.recLink + '\n' : '') + SHARE_LINES[Math.random() * SHARE_LINES.length | 0] + ' → ' + shareLink();
 const shareLink = () => siteLink() + 'v/' + (1 + Math.floor(Math.random() * 5)) + '/';
 $('shareBtn').addEventListener('click', async () => {
   const r = S.result; if (!r) return;
   const file = new File([r.blob], r.name, { type: r.type });
-  try { await navigator.share({ files: [file], text: 'Face me → ' + shareLink() }); }
+  try { await navigator.share({ files: [file], text: shareText() }); }
   catch (e) {
     if (e && e.name === 'AbortError') return;
     try { await navigator.share({ files: [file] }); } catch (e2) { if (!e2 || e2.name !== 'AbortError') download(); }
@@ -759,6 +934,7 @@ setShyUI();
 if (S.shy) { $('shyBtn').classList.add('loading'); loadShy().then(ok => { $('shyBtn').classList.remove('loading'); if (!ok) { S.shy = false; setShyUI(); } }); }
 resetMeter();
 startCamera();
+
 
 
 })();
