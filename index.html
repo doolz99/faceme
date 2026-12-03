@@ -1391,9 +1391,53 @@ async function finishWC() {
   if (!blob || blob.size < 1000) { resetMeter(); toast('Recording failed'); return; }
   S.lastWC = st; S.bleeps = bleeps;
   showResult(blob, 'video/webm');
+  discordCut(st, bleeps, st.vCens);
   setGif(st.gifBlob);
   renderBleeps();
   prepareRound(st);
+}
+
+/* ---------- Discord cut: same video with a "click to reply" arrow pointing up at the masked link above it ---------- */
+function drawReplyArrow(x, W, H, t) {
+  const u = Math.min(W, H) / 144, bob = Math.sin(t * 6) * 2.2 * u, ax = W - 16 * u, top = 5 * u + bob;
+  x.save(); x.lineJoin = 'round'; x.lineCap = 'round';
+  // arrow shaft + head, pointing up
+  x.beginPath(); x.moveTo(ax, top); x.lineTo(ax - 7 * u, top + 8 * u); x.lineTo(ax - 2.6 * u, top + 8 * u); x.lineTo(ax - 2.6 * u, top + 20 * u);
+  x.lineTo(ax + 2.6 * u, top + 20 * u); x.lineTo(ax + 2.6 * u, top + 8 * u); x.lineTo(ax + 7 * u, top + 8 * u); x.closePath();
+  x.lineWidth = 3 * u; x.strokeStyle = '#000'; x.stroke(); x.fillStyle = (Math.floor(t * 3) % 2) ? '#ffe14a' : '#fff'; x.fill();
+  const fs = Math.round(10 * u); x.font = fs + 'px Anton, Impact, sans-serif'; x.textAlign = 'right'; x.textBaseline = 'top';
+  [['CLICK TO REPLY', top + 22 * u], ['START A CHAIN', top + 22 * u + fs * 1.1]].forEach(([tx, y]) => {
+    x.lineWidth = 3 * u; x.strokeStyle = '#000'; x.strokeText(tx, W - 5 * u, y); x.fillStyle = '#fff'; x.fillText(tx, W - 5 * u, y);
+  });
+  x.restore();
+}
+let dcSeq = 0;
+async function discordCut(st, bleeps, vlist) {
+  const my = ++dcSeq, res = S.result; if (!res || !window.VideoDecoder || !st) return;
+  const V = vlist || st.v; if (!V.length) return;
+  const V0 = V[0][0].timestamp, dur = (V[V.length - 1][0].timestamp - V0) / 1e6;
+  const showAt = r => r > INTRO + 0.2 && r < dur - OUTRO;
+  const cc = document.createElement('canvas'); cc.width = st.W; cc.height = st.H; const cx = cc.getContext('2d');
+  const got = []; let err = null, n = 0, lastKey = -1e9;
+  const enc = new VideoEncoder({ output: (ch, meta) => got.push([ch, meta]), error: e => { err = e; } });
+  enc.configure({ codec: 'vp8', width: st.W, height: st.H, bitrate: 110000, bitrateMode: 'constant', framerate: FPS });
+  const dec = new VideoDecoder({ output: fr => {
+    try { cx.drawImage(fr, 0, 0, st.W, st.H); const ts = fr.timestamp, du = fr.duration || Math.round(1e6 / FPS); fr.close();
+      const r = (ts - V0) / 1e6; if (showAt(r)) drawReplyArrow(cx, st.W, st.H, r);
+      const key = r - lastKey >= 2; if (key) lastKey = r;
+      const vf = new VideoFrame(cc, { timestamp: ts, duration: du }); enc.encode(vf, { keyFrame: key }); vf.close(); n++; }
+    catch (e) { err = e; try { fr.close(); } catch (e2) {} }
+  }, error: e => { err = e; } });
+  try {
+    dec.configure({ codec: 'vp8', codedWidth: st.W, codedHeight: st.H });
+    for (let i = 0; i < V.length; i++) { dec.decode(V[i][0]); if (i % 30 === 29) await new Promise(r => setTimeout(r, 0)); }
+    await dec.flush(); await enc.flush();
+  } catch (e) { err = e; }
+  try { dec.close(); } catch (e) {} try { enc.close(); } catch (e) {}
+  if (err || got.length !== V.length || my !== dcSeq || S.result !== res) { if (err) console.warn('discord cut skipped', err); return; }
+  // keep the original packet timing/metadata order so muxing lines up with audio
+  const out = got.map((g, i) => [g[0], i === 0 ? (V[0][1] || g[1]) : g[1]]);
+  try { const blob = muxAll(st, bleeps, out); if (blob.size > 1000 && blob.size <= CAP) res.dc = blob; } catch (e) { console.warn(e); }
 }
 
 /* ---------- auto-bleep: on-device speech recognition finds swears, audio gets bleeped ---------- */
@@ -1689,7 +1733,7 @@ function renderBleeps() {
     c.setAttribute('aria-label', (b.on ? 'Bleeped' : 'Not bleeped') + ' at ' + fmt(b.at) + '. Tap to toggle.');
     c.addEventListener('click', () => {
       b.on = !b.on;
-      (async () => { try { const st = S.lastWC, vl = await censorVideo(st, S.bleeps); const blob = muxAll(st, S.bleeps, vl); showResult(blob, 'video/webm'); setGif(st.gifBlob); renderBleeps(); prepareRound(st); } catch (e) { console.error(e); } })();
+      (async () => { try { const st = S.lastWC, vl = await censorVideo(st, S.bleeps); const blob = muxAll(st, S.bleeps, vl); showResult(blob, 'video/webm'); discordCut(st, S.bleeps, vl); setGif(st.gifBlob); renderBleeps(); prepareRound(st); } catch (e) { console.error(e); } })();
     });
     box.appendChild(c);
   });
@@ -1910,7 +1954,7 @@ $('shareBtn').addEventListener('click', () => shareTo(false));
 $('igBtn').addEventListener('click', () => shareTo(true));
 async function shareTo(ig) {
   const r = S.result; if (!r) return;
-  const file = new File([r.blob], r.name, { type: r.type });
+  const file = new File([(!ig && r.dc) || r.blob], r.name, { type: r.type });
   let files = [file];
   if (r.gif) { const gf = new File([r.gif.blob], r.gif.name, { type: 'image/gif' }); try { if (navigator.canShare({ files: [file, gf] })) files = [file, gf]; } catch (e) {} }
   if (!ig) shareEp = nextEpisode();
