@@ -528,13 +528,13 @@ const cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ez = p => 1 - Math.
 const eio = p => { p = cl(p); return p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; };
 const mk = () => document.createElement('canvas');
 const vc = mk(), vx = vc.getContext('2d'), sm = mk(), sx = sm.getContext('2d', { willReadFrequently: true });
-const tMask = mk(), tDark = mk(), L = mk(), lx = L.getContext('2d'), LS = mk(), lsx = LS.getContext('2d');
+const tMask = mk(), tDark = mk(), L = mk(), lx = L.getContext('2d'), LS = mk(), lsx = LS.getContext('2d'), Dk = mk(), dkx = Dk.getContext('2d');
 let dimKey = '', W = 0, H = 0, U = 1, GX = 88, GY = 72, PTS = [], CELLS = [], TGT = [], VOX = [];
 function rng(s) { return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
 function setup() {
   W = cv.width; H = cv.height; const key = W + 'x' + H; if (key === dimKey) return; dimKey = key;
   U = Math.min(W, H) / 288; const port = H > W; GX = port ? 72 : 88; GY = port ? 88 : 72;
-  [vc, tMask, tDark, L, LS].forEach(c => { c.width = W; c.height = H; }); sm.width = GX; sm.height = GY;
+  [vc, tMask, tDark, L, LS, Dk].forEach(c => { c.width = W; c.height = H; }); sm.width = GX; sm.height = GY;
   const fs = Math.min(W * 0.375, H * 0.46);
   [[tMask, '#fff'], [tDark, '#5a0a10']].forEach(([c, col]) => { const x = c.getContext('2d'); x.clearRect(0, 0, W, H); x.font = Math.round(fs) + 'px Anton, Impact, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = col; x.fillText('FACE', W / 2, H * 0.34); x.fillText('ME', W / 2, H * 0.71); });
   const d = tMask.getContext('2d').getImageData(0, 0, W, H).data, st = Math.max(2, Math.round(W / 117));
@@ -548,8 +548,9 @@ function setup() {
 function grab(now, t) { drawCam(now, t); vx.drawImage(cv, 0, 0); sx.imageSmoothingEnabled = true; sx.drawImage(cv, 0, 0, GX, GY); return sx.getImageData(0, 0, GX, GY).data; }
 function logo(s, a, dz, c = g) {
   lx.globalCompositeOperation = 'source-over'; lx.clearRect(0, 0, W, H); lx.drawImage(vc, 0, 0); lx.globalCompositeOperation = 'destination-in'; lx.drawImage(tMask, 0, 0);
+  dkx.globalCompositeOperation = 'source-over'; dkx.clearRect(0, 0, W, H); dkx.drawImage(L, 0, 0); dkx.globalCompositeOperation = 'source-atop'; dkx.fillStyle = 'rgba(0,0,0,0.62)'; dkx.fillRect(0, 0, W, H);
   const dr = (img, z) => { c.save(); c.translate(W / 2 + Math.sin(a) * z * 1.2 * U, H / 2 + z * .5 * U); c.scale(s * Math.cos(a), s); c.translate(-W / 2, -H / 2); c.drawImage(img, 0, 0); c.restore(); };
-  for (let z = dz; z > 0; z--) dr(tDark, z); dr(L, 0);
+  for (let z = dz; z > 0; z--) dr(Dk, z); dr(L, 0);
 }
 function logoScene(el, c = g) {
   c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
@@ -565,7 +566,8 @@ const TR = {
     for (let y = 0; y < GY; y++) for (let x = 0; x < GX; x++) {
       const i = y * GX + x, tg = TGT[i], k = i * 4, br = (d[k] + d[k + 1] + d[k + 2]) / 765, sw = Math.sin(m * Math.PI) * 60 * U;
       const px = tg.x + ((x + .5) * cw - tg.x) * m + Math.cos(tg.sw) * sw, py = tg.y + ((y + .5) * chh - tg.y) * m + Math.sin(tg.sw) * sw, pz = Math.sin(m * Math.PI) * (br - .45) * -160 * U;
-      out.push([proj(px, py, pz, a, 0), tg.c, k]);
+      const sk = (Math.min(GY - 1, (tg.y / H * GY) | 0) * GX + Math.min(GX - 1, (tg.x / W * GX) | 0)) * 4;
+      out.push([proj(px, py, pz, a, 0), [d[sk], d[sk + 1], d[sk + 2]], k]);
     }
     out.sort((u, v) => v[0][3] - u[0][3]);
     for (const [q, tc, k] of out) { g.fillStyle = 'rgb(' + ((tc[0] + (d[k] - tc[0]) * m) | 0) + ',' + ((tc[1] + (d[k + 1] - tc[1]) * m) | 0) + ',' + ((tc[2] + (d[k + 2] - tc[2]) * m) | 0) + ')'; const s = cw * (.75 + .35 * m) * q[2]; g.fillRect(q[0] - s / 2, q[1] - s / 2, s + .5, s + .5); }
@@ -575,10 +577,10 @@ const TR = {
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const mv = eio(p), b = Math.sin(mv * Math.PI) * .85, gx = GX / 2, gy = GY / 2, cw = W / gx, chh = H / gy, list = [];
     for (let y = 0; y < gy; y++) for (let x = 0; x < gx; x++) {
       const bi = y * gx + x, v = VOX[bi], k = ((y * 2) * GX + x * 2) * 4, c = [d[k], d[k + 1], d[k + 2]], br = (c[0] + c[1] + c[2]) / 765;
-      const local = v.txt ? mv : cl((mv - .15) / .85), tc = v.sy < H * .52 ? [255, 50, 60] : [255, 230, 0];
+      const local = v.txt ? mv : cl((mv - .15) / .85), sk = v.txt ? ((Math.round(v.sy / chh) * 2) * GX + Math.round(v.sx / cw) * 2) * 4 : k, tc = [d[sk], d[sk + 1], d[sk + 2]];
       if (!v.txt && local <= 0) continue;
       const X = v.sx + (x * cw - v.sx) * local, Y = v.sy + (y * chh - v.sy) * local - Math.sin(local * Math.PI) * 40 * U * v.o, h = (v.txt ? 14 * U : 0) + (br * 46 * U - (v.txt ? 14 * U : 0)) * local;
-      const col = v.txt ? c.map((cc, j) => tc[j] + (cc - tc[j]) * cl((mv - .3) / .5)) : c; list.push([X, Y, h, col]);
+      const col = v.txt ? c.map((cc, j) => tc[j] + (cc - tc[j]) * mv) : c; list.push([X, Y, h, col]);
     }
     list.sort((u, v) => u[1] - v[1]);
     for (const [x, y, h, c] of list) {
@@ -590,12 +592,12 @@ const TR = {
   },
   ascii(p, d, el) {
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const gx = GX / 2, gy = GY / 2, cw = W / gx, chh = H / gy, r = rng(9), fl = rng(1 + ((el * 20) | 0)), m = cl((p - .15) / .6), CH = ' .:-=+*#%@';
-    const inT = new Set(CELLS.map(([x, y]) => x + ',' + y)); g.font = 'bold ' + Math.round(chh * 1.05) + 'px monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const inT = new Set(CELLS.map(([x, y]) => x + ',' + y)), vid = (k, b) => 'rgb(' + Math.min(255, d[k] * b + 25 | 0) + ',' + Math.min(255, d[k + 1] * b + 25 | 0) + ',' + Math.min(255, d[k + 2] * b + 25 | 0) + ')'; g.font = 'bold ' + Math.round(chh * 1.05) + 'px monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (let y = 0; y < gy; y++) for (let x = 0; x < gx; x++) {
       const k = ((y * 2) * GX + x * 2) * 4, br = (d[k] + d[k + 1] + d[k + 2]) / 765, th = r(), isT = inT.has(x + ',' + y); let ch, col, a = 1;
       if (th < m) { ch = CH[Math.min(9, (br * 10) | 0)]; col = 'rgb(' + d[k] + ',' + d[k + 1] + ',' + d[k + 2] + ')'; }
-      else if (p < .15) { if (!isT) continue; ch = '#@%'[(x + y) % 3]; col = y < gy * .52 ? '#ff323c' : '#ffe600'; }
-      else { ch = String.fromCharCode(33 + ((fl() * 90) | 0)); col = isT ? (y < gy * .52 ? '#ff323c' : '#ffe600') : '#3f8'; a = isT ? 1 : .6; }
+      else if (p < .15) { if (!isT) continue; ch = '#@%'[(x + y) % 3]; col = vid(k, 1.4); }
+      else { ch = String.fromCharCode(33 + ((fl() * 90) | 0)); col = vid(k, isT ? 1.4 : 1); a = isT ? 1 : .55; }
       g.globalAlpha = a; g.fillStyle = col; g.fillText(ch, x * cw + cw / 2, y * chh + chh / 2);
     }
     g.globalAlpha = 1; fadeIn(p, .75);
