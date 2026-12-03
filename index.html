@@ -1249,11 +1249,11 @@ const TOY = (() => {
   function chunk(wd) { const c = document.createElement('canvas'); c.width = wd.w; c.height = wd.h; c.getContext('2d').drawImage(S.ev.cv, wd.x, wd.y, wd.w, wd.h, 0, 0, wd.w, wd.h); return c; }
   function hitBody(p) { for (let i = bodies.length - 1; i >= 0; i--) { const b = bodies[i]; if (Math.abs(p.x - b.x) < b.w / 2 + 6 && Math.abs(p.y - b.y) < b.h / 2 + 6) return b; } return null; }
   function sfx(kind) { if (!A.ac) return; const t = A.ac.currentTime + 0.005;
-    if (kind === 'rip') { noise(t, 0.18, 0.7, 5000, 900); }
-    else if (kind === 'hit') { tone('sine', 140, t, 0.14, 0.9, 50); noise(t, 0.06, 0.6, 4000, 600); }
-    else if (kind === 'smash') { noise(t, 0.4, 1, 9000, 1800); tone('square', 900, t, 0.08, 0.2, 200); noise(t + 0.05, 0.3, 0.6, 12000, 4000); }
-    else if (kind === 'burn') { noise(t, 1.2, 0.35, 3000, 300); tone('sawtooth', 90, t, 0.9, 0.12, 60); }
-    else if (kind === 'land') { tone('sine', 90, t, 0.08, 0.35, 50); } }
+    if (kind === 'rip') { noise(t, 0.25, 2.2, 6000, 700); noise(t + 0.03, 0.15, 1.6, 9000, 2500); }
+    else if (kind === 'hit') { tone('sine', 120, t, 0.25, 2.6, 38); tone('square', 70, t, 0.12, 0.9, 40); noise(t, 0.1, 2.2, 5000, 400); }
+    else if (kind === 'smash') { tone('sine', 90, t, 0.5, 3, 30); noise(t, 0.6, 3, 10000, 1500); tone('square', 1100, t, 0.12, 0.7, 180); noise(t + 0.06, 0.45, 2, 13000, 4500); noise(t + 0.15, 0.3, 1.4, 11000, 6000); }
+    else if (kind === 'burn') { tone('sine', 70, t, 0.5, 2.2, 35); noise(t, 1.4, 1.4, 3500, 250); tone('sawtooth', 90, t, 1.0, 0.5, 55); }
+    else if (kind === 'land') { tone('sine', 85, t, 0.15, 1.6, 40); noise(t, 0.06, 1, 3000, 400); } }
   function shatter(b, ash) { const n = ash ? 14 : 10; for (let i = 0; i < n; i++) { const sw = b.img.width / (ash ? 5 : 4), sx = Math.random() * (b.img.width - sw), sy = Math.random() * Math.max(1, b.img.height - b.img.height / 2);
       bits.push({ img: b.img, sx, sy, sw, sh: Math.max(2, b.img.height / 2), x: b.x + (Math.random() - .5) * b.w * .6, y: b.y, vx: (Math.random() - .5) * (ash ? 120 : 700), vy: -Math.random() * (ash ? 80 : 600), r: 0, vr: (Math.random() - .5) * 14, life: ash ? 2.2 : 3, ash, k: b.k }); }
     b.dead = true; }
@@ -1264,7 +1264,7 @@ const TOY = (() => {
     if (!bigT || big < 0.8) { bigT = 1; return; }
     const k = r.w / S.ev.cv.width, wx = (p.x - r.x) / k, wy = (p.y - r.y) / k, wd = (S.ev.words || []).find(w2 => !w2.torn && wx >= w2.x && wx <= w2.x + w2.w && wy >= w2.y && wy <= w2.y + w2.h);
     if (!wd) return; wd.torn = true; sfx('rip');
-    const nb = { img: chunk(wd), k, w: wd.w * k, h: wd.h * k, x: r.x + (wd.x + wd.w / 2) * k, y: r.y + (wd.y + wd.h / 2) * k, vx: 0, vy: 0, rot: 0, vr: 0, hits: 0, burn: 0, shake: 0, held: true };
+    const gk = Math.max(2.2, cv.height * 0.13 / (wd.h * k)), nb = { img: chunk(wd), k: k * gk, w: wd.w * k, h: wd.h * k, tw: wd.w * k * gk, th: wd.h * k * gk, x: r.x + (wd.x + wd.w / 2) * k, y: r.y + (wd.y + wd.h / 2) * k, vx: 0, vy: 0, rot: 0, vr: 0, hits: 0, burn: 0, shake: 0, held: true };
     bodies.push(nb); grab = { b: nb, p0: p, lastP: p, down: p.t, moved: 0 }; e.preventDefault(); });
   cv.addEventListener('pointermove', e => { if (!grab) return; const p = pt(e), b = grab.b, dt = Math.max(1, p.t - grab.lastP.t) / 1000;
     b.vx = (p.x - grab.lastP.x) / dt; b.vy = (p.y - grab.lastP.y) / dt; b.x += p.x - grab.lastP.x; b.y += p.y - grab.lastP.y;
@@ -1283,6 +1283,7 @@ const TOY = (() => {
         if (b.y > H - b.h / 2) { if (b.vy > 300) sfx('land'); b.y = H - b.h / 2; b.vy *= -.35; b.vx *= .8; b.vr *= .6; if (Math.abs(b.vy) < 40) b.vy = 0; }
         if (b.y < b.h / 2) { b.y = b.h / 2; b.vy *= -.4; } }
       if (b.burning) { b.burn += dt / 1.6; if (b.burn >= 1) shatter(b, true); }
+      if (b.tw) { b.w += (b.tw - b.w) * .25; b.h += (b.th - b.h) * .25; }
       b.shake *= .82;
       g.save(); g.translate(b.x + (Math.random() - .5) * 8 * b.shake, b.y + (Math.random() - .5) * 8 * b.shake); g.rotate(b.rot);
       g.drawImage(b.img, -b.w / 2, -b.h / 2, b.w, b.h);
