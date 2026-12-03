@@ -603,7 +603,7 @@ $('shyBtn').addEventListener('click', async () => {
 
 /* ---------- thumbnails (first frame = Discord preview) ---------- */
 const THUMB = 0.6;
-const THUMBS = [['title', 1], ['youtuber', 1], ['mystery', 3], ['news', 1], ['call', 1], ['wanted', 1]];
+const THUMBS = [['title', 1], ['youtuber', 1], ['mystery', 3], ['news', 1], ['call', 1]];
 const snap = document.createElement('canvas'), sg = snap.getContext('2d');
 function takeSnap() { snap.width = cv.width; snap.height = cv.height; sg.drawImage(cv, 0, 0); }
 function pickThumb() {
