@@ -668,9 +668,9 @@ $('evOk').addEventListener('click', async () => {
 function planEvidence() {
   const c = S.ev.cv, W = cv.width, H = cv.height, pad = 4;
   let k = (W - pad * 2) / c.width, pageH = (H - pad * 2) / k, n = Math.ceil(c.height / pageH - 0.05);
-  if (n > 4) { n = 4; pageH = c.height / 4; k = (H - pad * 2) / pageH; }
+  if (n > 3) { n = 3; pageH = c.height / 3; k = (H - pad * 2) / pageH; }
   const pages = []; for (let i = 0; i < n; i++) pages.push({ sy: i * pageH, sh: Math.min(pageH, c.height - i * pageH) });
-  const holds = pages.map((_, i) => (i === 0 ? 1.8 : 1.5));
+  const holds = pages.map((_, i) => (i === 0 ? 3.2 : 2.6));
   S.evPlan = { k, pages, holds, full: holds.reduce((a, b) => a + b, 0) }; S.evPage = -1;
 }
 function cornerRect() { const c = S.ev.cv, W = cv.width, H = cv.height, kk = Math.min(W * 0.42 / c.width, H * 0.42 / c.height); return { x: 4, y: 4, w: c.width * kk, h: c.height * kk }; }
