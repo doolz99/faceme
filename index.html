@@ -531,10 +531,22 @@ function drawThumb() {
       rr(-6 * U, -2 * U, 12 * U, 4 * U, 2 * U); g.fill(); g.restore();
     }
   } else if (k === 'thisyou') {
-    g.fillStyle = '#111'; g.fillRect(0, 0, W, H);
-    const c = S.ev.cv, kk = Math.min((W - 8 * U) / c.width, (H * 0.74) / c.height), mw = c.width * kk, mh = c.height * kk;
-    g.imageSmoothingQuality = 'high'; g.drawImage(c, (W - mw) / 2, Math.max(4 * U, (H * 0.76 - mh) / 2), mw, mh);
-    tw('THIS YOU?', W / 2, H * 0.87, 30 * U);
+    // demotivational-poster style: black page, framed image, big serif title, small line under it
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    const c = S.ev.cv, kk = Math.min((W * 0.84) / c.width, (H * 0.6) / c.height), mw = c.width * kk, mh = c.height * kk;
+    const mx = (W - mw) / 2, my = H * 0.07 + (H * 0.6 - mh) / 2;
+    g.imageSmoothingQuality = 'high'; g.drawImage(c, mx, my, mw, mh);
+    const gap = 2.5 * U; g.strokeStyle = '#fff'; g.lineWidth = Math.max(1, 1.2 * U); g.strokeRect(mx - gap, my - gap, mw + gap * 2, mh + gap * 2);
+    const title = (S.caption || 'THIS YOU?').toUpperCase();
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+    g.font = '10px "Times New Roman", Times, Georgia, serif';
+    const tsz = Math.min(17 * U, (W * 0.9) / Math.max(1, g.measureText(title).width * 1.08) * 10);
+    g.font = Math.round(tsz) + 'px "Times New Roman", Times, Georgia, serif';
+    if ('letterSpacing' in g) g.letterSpacing = Math.round(tsz * 0.08) + 'px';
+    const ty = my + mh + gap + 6 * U + tsz * 0.55; g.fillText(title, W / 2, ty);
+    if ('letterSpacing' in g) g.letterSpacing = '0px';
+    g.font = Math.round(6.5 * U) + 'px "Times New Roman", Times, Georgia, serif'; g.fillStyle = '#ddd';
+    g.fillText('face me.', W / 2, Math.min(H - 5 * U, ty + tsz * 0.55 + 7 * U));
   } else if (k === 'wanted') {
     g.fillStyle = '#e8d3a2'; g.fillRect(0, 0, W, H);
     g.strokeStyle = '#7a5a2c'; g.lineWidth = 2 * U; g.strokeRect(4 * U, 4 * U, W - 8 * U, H - 8 * U);
@@ -547,7 +559,7 @@ function drawThumb() {
     g.strokeStyle = '#4a2f12'; g.lineWidth = 2 * U; g.strokeRect(fx, fy, fw, fw);
     g.fillStyle = '#4a2f12'; g.font = Math.round(20 * U) + 'px Anton, Impact, sans-serif'; g.fillText('FACE ME', W / 2, fy + fw + 14 * U);
   }
-  if (S.caption) {
+  if (S.caption && k !== 'thisyou') {
     g.font = '10px Anton, Impact, sans-serif'; const w10 = g.measureText(S.caption).width;
     const size = Math.min(26 * U, (W - 10 * U) / Math.max(1, w10) * 10);
     tw(S.caption, W / 2, size * 0.7 + 3 * U, size, '#fff');
@@ -1109,6 +1121,7 @@ setShyUI();
 if (S.shy) { $('shyBtn').classList.add('loading'); loadShy().then(ok => { $('shyBtn').classList.remove('loading'); if (!ok) { S.shy = false; setShyUI(); } }); }
 resetMeter();
 startCamera();
+
 
 
 
