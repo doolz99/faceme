@@ -834,7 +834,7 @@ function shyStyled(W, H, now) {
   }
   g.restore();
 }
-function shyLabel(W, H) {
+function shyLabel(W, H) { return;
   const U = Math.min(W, H) / 144, fs = Math.round(8.5 * U);
   g.font = fs + 'px Anton, Impact, sans-serif'; const label = S.shyLabel || 'IDENTITY PROTECTED', tw = g.measureText(label).width;
   g.fillStyle = 'rgba(0,0,0,.72)'; g.fillRect(W / 2 - tw / 2 - 6 * U, 5 * U, tw + 12 * U, fs + 5 * U);
@@ -1245,7 +1245,7 @@ const TOY = (() => {
   }
   function rect(now, corner, full) { const dt = Math.min(.05, (now - (last || now)) / 1000); last = now; big += ((bigT ? 1 : 0) - big) * Math.min(1, dt * 9);
     const e = big; return { x: lerp(corner.x, full.x, e), y: lerp(corner.y, full.y, e), w: lerp(corner.w, full.w, e), h: lerp(corner.h, full.h, e) }; }
-  function post(r) { boxAt(r); const ev = S.ev; if (!ev || !ev.words) return; const k = r.w / ev.cv.width; g.fillStyle = ev.bg;
+  function post(r) { if (S.ev && S.ev.gone) return; boxAt(r); const ev = S.ev; if (!ev || !ev.words) return; const k = r.w / ev.cv.width; g.fillStyle = ev.bg;
     ev.words.forEach(wd => { if (wd.torn) g.fillRect(r.x + wd.x * k, r.y + wd.y * k, wd.w * k, wd.h * k); }); }
   const pt = e => { const b = cv.getBoundingClientRect(), k = Math.min(b.width / cv.width, b.height / cv.height), ox = b.left + (b.width - cv.width * k) / 2, oy = b.top + (b.height - cv.height * k) / 2;
     return { x: (e.clientX - ox) / k, y: (e.clientY - oy) / k, t: performance.now() }; };
@@ -1258,25 +1258,21 @@ const TOY = (() => {
     else if (kind === 'smash') { tone('sine', 90, t, 0.5, 3, 30); noise(t, 0.6, 3, 10000, 1500); tone('square', 1100, t, 0.12, 0.7, 180); noise(t + 0.06, 0.45, 2, 13000, 4500); noise(t + 0.15, 0.3, 1.4, 11000, 6000); }
     else if (kind === 'burn') { tone('sine', 70, t, 0.5, 2.2, 35); noise(t, 1.4, 1.4, 3500, 250); tone('sawtooth', 90, t, 1.0, 0.5, 55); }
     else if (kind === 'land') { tone('sine', 85, t, 0.15, 1.6, 40); noise(t, 0.06, 1, 3000, 400); } }
-  function shatter(b, ash) { const n = ash ? 14 : 10; for (let i = 0; i < n; i++) { const sw = b.img.width / (ash ? 5 : 4), sx = Math.random() * (b.img.width - sw), sy = Math.random() * Math.max(1, b.img.height - b.img.height / 2);
+  function shatter(b, ash) {
+    if (b.whole) { const iw = b.img.width, ih = b.img.height, nx = ash ? 9 : 6, ny = Math.max(2, Math.round(nx * ih / iw)), sw = iw / nx, sh = ih / ny;
+      for (let gy = 0; gy < ny; gy++) for (let gx = 0; gx < nx; gx++) { const px = b.x + ((gx + .5) / nx - .5) * b.w, py = b.y + ((gy + .5) / ny - .5) * b.h;
+        bits.push({ img: b.img, sx: gx * sw, sy: gy * sh, sw, sh, x: px, y: py, vx: (px - b.x) * (ash ? 1 : 7) + (Math.random() - .5) * (ash ? 60 : 500), vy: (py - b.y) * (ash ? 1 : 6) - Math.random() * (ash ? 60 : 650), r: 0, vr: (Math.random() - .5) * 12, life: ash ? 2.4 : 3.5, ash, k: b.k }); }
+      b.dead = true; return; }
+    const n = ash ? 14 : 10; for (let i = 0; i < n; i++) { const sw = b.img.width / (ash ? 5 : 4), sx = Math.random() * (b.img.width - sw), sy = Math.random() * Math.max(1, b.img.height - b.img.height / 2);
       bits.push({ img: b.img, sx, sy, sw, sh: Math.max(2, b.img.height / 2), x: b.x + (Math.random() - .5) * b.w * .6, y: b.y, vx: (Math.random() - .5) * (ash ? 120 : 700), vy: -Math.random() * (ash ? 80 : 600), r: 0, vr: (Math.random() - .5) * 14, life: ash ? 2.2 : 3, ash, k: b.k }); }
     b.dead = true; }
   cv.addEventListener('pointerdown', e => { if (!live()) return; const p = pt(e), b = hitBody(p), r = S.evRect;
     if (b) { grab = { b, p0: p, lastP: p, down: p.t, moved: 0 }; b.held = true; e.preventDefault(); return; }
     const inPost = p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h;
-    if (!inPost) { if (bigT) { bigT = 0; } return; }
-    const k = r.w / S.ev.cv.width, wx = (p.x - r.x) / k, wy = (p.y - r.y) / k, pad = 4 / k;
-    const wdF = (S.ev.words || []).filter(w2 => !w2.torn && wx >= w2.x - pad && wx <= w2.x + w2.w + pad && wy >= w2.y - pad && wy <= w2.y + w2.h + pad)
-      .sort((a2, b2) => Math.hypot(wx - a2.x - a2.w / 2, wy - a2.y - a2.h / 2) - Math.hypot(wx - b2.x - b2.w / 2, wy - b2.y - b2.h / 2))[0];
-    let wd2 = wdF;
-    if (!wd2) {
-      if (!bigT || big < 0.8) { bigT = 1; return; }
-      const cw = S.ev.cv.width * 0.22, ch = Math.max(14, S.ev.cv.width * 0.07);
-      wd2 = { x: Math.max(0, Math.min(S.ev.cv.width - cw, wx - cw / 2)), y: Math.max(0, Math.min(S.ev.cv.height - ch, wy - ch / 2)), w: cw, h: ch };
-      (S.ev.words = S.ev.words || []).push(wd2);
-    }
-    const wd = wd2; wd.torn = true; sfx('rip'); e.preventDefault();
-    const gk = Math.max(2.2, cv.height * 0.13 / (wd.h * k)), nb = { img: chunk(wd), k: k * gk, w: wd.w * k, h: wd.h * k, tw: wd.w * k * gk, th: wd.h * k * gk, x: r.x + (wd.x + wd.w / 2) * k, y: r.y + (wd.y + wd.h / 2) * k, vx: 0, vy: 0, rot: 0, vr: 0, hits: 0, burn: 0, shake: 0, held: true };
+    if (!inPost || S.ev.gone) return;
+    S.ev.gone = true; sfx('rip'); e.preventDefault();
+    const c = S.ev.cv, gk = Math.min(1.25, cv.width * 0.8 / r.w);
+    const nb = { img: c, k: r.w / c.width * gk, w: r.w, h: r.h, tw: r.w * gk, th: r.h * gk, x: r.x + r.w / 2, y: r.y + r.h / 2, vx: 0, vy: 0, rot: 0, vr: 0, hits: 0, burn: 0, shake: 0, held: true, whole: true };
     bodies.push(nb); grab = { b: nb, p0: p, lastP: p, down: p.t, moved: 0 }; e.preventDefault(); });
   cv.addEventListener('pointermove', e => { if (!grab) return; const p = pt(e), b = grab.b, dt = Math.max(1, p.t - grab.lastP.t) / 1000;
     b.vx = (p.x - grab.lastP.x) / dt; b.vy = (p.y - grab.lastP.y) / dt; b.x += p.x - grab.lastP.x; b.y += p.y - grab.lastP.y;
@@ -1286,7 +1282,7 @@ const TOY = (() => {
     b.vx = Math.max(-2500, Math.min(2500, b.vx)); b.vy = Math.max(-2500, Math.min(2500, b.vy)); b.vr = b.vx / 300; grab = null; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   function draw(now) {
-    if (!S.recording) { if (bodies.length || bits.length) { bodies = []; bits = []; } bigT = 0; big = 0; return; }
+    if (!S.recording) { if (bodies.length || bits.length) { bodies = []; bits = []; } if (S.ev) S.ev.gone = false; bigT = 0; big = 0; return; }
     const W = cv.width, H = cv.height, dt = 1 / 30;
     if (grab && !grab.b.burning && grab.moved < 8 && performance.now() - grab.down > 600) { grab.b.burning = true; sfx('burn'); }
     bodies.forEach(b => {
