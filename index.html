@@ -1117,20 +1117,20 @@ function looksLikeMessage(c) {
   x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, w, h);
   const a = x.getImageData(0, 0, w, h).data, n = w * h;
   const dist = (r, g2, b, q) => Math.hypot(r - q[0], g2 - q[1], b - q[2]);
-  // 1. background must be a Discord or Instagram theme colour (desktop + mobile, dark/AMOLED/light)
+  // 1. background must be a Discord, Instagram or X theme colour (desktop + mobile, dark/AMOLED/light)
   const counts = new Map();
   for (let i = 0; i < a.length; i += 4) { const key = (a[i] >> 3) << 10 | (a[i + 1] >> 3) << 5 | (a[i + 2] >> 3); counts.set(key, (counts.get(key) || 0) + 1); }
   const sorted = [...counts.entries()].sort((p, q) => q[1] - p[1]);
   const domShare = sorted[0][1] / n, top12 = sorted.slice(0, 12).reduce((s, e) => s + e[1], 0) / n;
   const dk = sorted[0][0], bg = [(dk >> 10) * 8 + 4, ((dk >> 5) & 31) * 8 + 4, (dk & 31) * 8 + 4];
-  const DARK_BG = [[49, 51, 56], [43, 45, 49], [30, 31, 34], [26, 26, 30], [54, 57, 63], [47, 49, 54], [32, 34, 37], [24, 25, 28], [17, 18, 20], [0, 0, 0]];
+  const DARK_BG = [[49, 51, 56], [43, 45, 49], [30, 31, 34], [26, 26, 30], [54, 57, 63], [47, 49, 54], [32, 34, 37], [24, 25, 28], [17, 18, 20], [0, 0, 0], [21, 32, 43], [22, 24, 28]];
   const LIGHT_BG = [[255, 255, 255], [242, 243, 245], [235, 237, 239], [227, 229, 232], [251, 251, 251]];
   const dDark = Math.min(...DARK_BG.map(q => dist(bg[0], bg[1], bg[2], q))), dLight = Math.min(...LIGHT_BG.map(q => dist(bg[0], bg[1], bg[2], q)));
   if (Math.min(dDark, dLight) > 16 || domShare < 0.3 || top12 < 0.55) return false;
   const dark = dDark <= dLight;
-  // 2. main text colour must be a Discord or Instagram text colour
-  const TEXT = dark ? [[219, 222, 225], [220, 221, 222], [242, 243, 245], [251, 251, 251], [181, 186, 193], [148, 155, 164], [210, 213, 217], [245, 245, 245], [255, 255, 255], [168, 168, 168]]
-                    : [[49, 51, 56], [46, 51, 56], [6, 6, 7], [55, 57, 62], [92, 94, 102], [78, 80, 88], [20, 20, 22], [0, 0, 0], [38, 38, 38], [115, 115, 115]];
+  // 2. main text colour must be a Discord, Instagram or X text colour
+  const TEXT = dark ? [[219, 222, 225], [220, 221, 222], [242, 243, 245], [251, 251, 251], [181, 186, 193], [148, 155, 164], [210, 213, 217], [245, 245, 245], [255, 255, 255], [168, 168, 168], [231, 233, 234], [113, 118, 123], [247, 249, 249], [139, 152, 165]]
+                    : [[49, 51, 56], [46, 51, 56], [6, 6, 7], [55, 57, 62], [92, 94, 102], [78, 80, 88], [20, 20, 22], [0, 0, 0], [38, 38, 38], [115, 115, 115], [15, 20, 25], [83, 100, 113]];
   const bgL = bg[0] * 0.3 + bg[1] * 0.59 + bg[2] * 0.11;
   let ink = 0; const grey = new Map(), rowInk = new Uint16Array(h), rowFirst = new Int16Array(h).fill(-1), rowLast = new Int16Array(h).fill(-1);
   for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
@@ -1180,7 +1180,7 @@ $('evOk').addEventListener('click', async () => {
   out.getContext('2d').drawImage(img, c.x, c.y, c.w, c.h, 0, 0, out.width, out.height);
   if (!looksLikeMessage(out)) { $('evErr').textContent = 'Messages only 💬'; return; }
   const link = $('evLink').value.trim();
-  if (link && !/^https:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/[\d@me]+\/\d+\/\d+/.test(link) && !/^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|reels|direct|stories)\/\S+/.test(link)) { $('evErr').textContent = 'Use a Discord or Instagram link'; return; }
+  if (link && !/^https:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/[\d@me]+\/\d+\/\d+/.test(link) && !/^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|reels|direct|stories)\/\S+/.test(link) && !/^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/\w+\/status\/\d+/.test(link)) { $('evErr').textContent = 'Use a Discord, Instagram or X link'; return; }
   const src = await new Promise(r => out.toBlob(b => r(b ? new File([b], 'msg.png', { type: 'image/png' }) : null), 'image/png'));
   S.ev = { cv: out, link, src }; setEvUI(); $('evModal').hidden = true;
 });
