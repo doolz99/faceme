@@ -96,6 +96,45 @@ button:disabled{cursor:default;opacity:.55}
 .offscreen{position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translate(-50%,20px);opacity:0;z-index:50;background:#fffbe0;border:1px solid #e8d36a;color:#5a4a00;padding:9px 14px;border-radius:8px;font-size:15px;font-weight:700;transition:.25s;pointer-events:none}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+.replybar{display:flex;align-items:center;gap:10px;background:#fff3c4;border:1px solid #e0a800;border-radius:10px;padding:6px 8px 6px 6px;cursor:pointer}
+.replybar canvas{width:34px;height:34px;border-radius:6px;image-rendering:pixelated;flex:none;background:#000}
+.replybar b{flex:1;font-size:15px;color:#5a4a00}
+.replybar button{width:34px;height:34px;border-radius:17px;border:1px solid #c9b45a;background:#fffbe0;color:#5a4a00;font-weight:700;font-size:16px}
+.chainview{position:fixed;inset:0;z-index:45;background:rgba(10,14,20,.82);overflow:auto;padding:16px 12px calc(env(safe-area-inset-bottom) + 16px)}
+.cvc{font-family:"Segoe UI",Arial,sans-serif;background:#f6f9fb;border-radius:12px;overflow:hidden;border:1px solid #cfdbe6;color:#1d2a36;max-width:560px;margin:0 auto}
+.cvc .hd{background:linear-gradient(#5db4ea,#2b86cc 50%,#1f74b8 51%,#2b86cc);border-bottom:3px solid #f7941d;padding:10px 14px;display:flex;align-items:center;justify-content:space-between}
+.cvc .hd b{font-family:Anton,Impact,sans-serif;font-weight:400;font-size:22px;color:#fff;letter-spacing:.5px;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+.cvc .hd span{color:#e8f4ff;font-size:13px}
+.cvc .sum{padding:12px 14px;border-bottom:1px solid #dbe5ee;background:#fff}
+.cvc .sum h4{margin:0 0 4px;font-size:17px;font-weight:700}
+.cvc .sum p{margin:0;font-size:14px;color:#4a5866;line-height:1.5}
+.cvc .chips{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.cvc .chip{font-size:12px;padding:3px 9px;border-radius:10px;background:#eaf2f9;color:#2b5d86;border:1px solid #cfe0ef}
+.cvc .chip.hot{background:#fde5e5;color:#b3000f;border-color:#f3bcbc}
+.cvc .heat{padding:10px 14px 4px;background:#fff;border-bottom:1px solid #dbe5ee}
+.cvc .heat small{font-size:11px;color:#6b7b8a;letter-spacing:1px}
+.cvc .tl{position:relative;padding:14px 14px 6px}
+.cvc .tl:before{content:"";position:absolute;left:50%;top:0;bottom:0;width:3px;margin-left:-1.5px;background:linear-gradient(#2b86cc,#d0021b)}
+.cvc .tl.one:before{display:none}
+.cvc .r{display:flex;margin-bottom:14px;position:relative}
+.cvc .r.b{justify-content:flex-end}
+.cvc .tl.one .r{justify-content:center}
+.cvc .card{width:calc(50% - 24px);background:#fff;border:1px solid #d5e0ea;border-radius:8px;padding:8px 10px}
+.cvc .tl.one .card{width:100%}
+.cvc .dot{position:absolute;left:50%;top:10px;width:24px;height:24px;margin-left:-12px;border-radius:50%;border:3px solid #f6f9fb;color:#fff;font:400 12px Anton,Impact,sans-serif;display:flex;align-items:center;justify-content:center}
+.cvc .tl.one .dot{display:none}
+.cvc .who{display:flex;align-items:center;gap:8px;font-size:12px;color:#8a97a3}
+.cvc .who canvas{width:30px;height:30px;border-radius:5px;image-rendering:pixelated;background:#000;flex:none}
+.cvc .who span{flex:1;font-size:16px}
+.cvc .card p{margin:6px 0;font-size:14px;line-height:1.4}
+.cvc .card p.none{color:#8a97a3;font-style:italic}
+.cvc .meta{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#6b7b8a;gap:6px}
+.cvc .meta a{color:#2b86cc;font-weight:600;text-decoration:none}
+.cvc .more{text-align:center;font-size:12px;color:#6b7b8a;margin:0 0 12px;position:relative;background:#f6f9fb}
+.cvc .cloud{padding:10px 14px 14px;background:#fff;border-top:1px solid #dbe5ee;text-align:center;line-height:1.9}
+.cvc .cloud span{font-family:Anton,Impact,sans-serif;margin:0 5px;display:inline-block}
+.cvc .ft{display:flex;gap:8px;padding:12px 14px;background:#eef4f9;border-top:1px solid #dbe5ee}
+.cvc .ft .gbtn{height:52px;font-size:15px}
 </style>
 </head>
 <body>
@@ -104,6 +143,7 @@ button:disabled{cursor:default;opacity:.55}
 
   <main class="panel">
     <div id="studio" style="display:flex;flex-direction:column;gap:14px">
+      <div class="replybar" id="replyBar" hidden><canvas id="replyAv" aria-hidden="true"></canvas><b id="replyTxt"></b><button id="replyX" aria-label="Stop replying">✕</button></div>
       <div class="screen" id="screen">
         <canvas id="out" width="176" height="144" aria-label="Your video"></canvas>
         <div class="rec-pill" aria-live="polite"><i></i><span id="recTime">0:00</span></div>
@@ -134,6 +174,7 @@ button:disabled{cursor:default;opacity:.55}
       <video id="outVideo" controls playsinline></video>
       <img id="outGif" alt="Subtitled GIF version" hidden style="width:100%;border-radius:8px;border:4px solid #e9eef3;display:block">
       <div class="size" id="outSize">0.00 MB</div>
+      <div class="size" id="sumNote" hidden style="font-size:13px;color:#6b7b8a">📝 summarising for the reply chain…</div>
       <div class="bleeps" id="bleepBox" hidden></div>
       <div class="row" id="resRow">
         <button class="gbtn blue" id="shareBtn" aria-label="Share to Discord"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg></button>
@@ -143,6 +184,16 @@ button:disabled{cursor:default;opacity:.55}
       </div>
     </div>
   </main>
+  <div class="chainview" id="chainView" hidden>
+    <div class="cvc">
+      <div class="hd"><b>FACE ME</b><span id="cvSub"></span></div>
+      <div class="sum"><h4 id="cvTitle"></h4><p id="cvText"></p><div class="chips" id="cvChips"></div></div>
+      <div class="heat" id="cvHeatBox"><small>HEAT</small><canvas id="cvHeat" width="532" height="70" style="width:100%;height:70px;display:block" aria-label="How heated each round was"></canvas></div>
+      <div class="tl" id="cvTl"></div>
+      <div class="cloud" id="cvCloud"></div>
+      <div class="ft"><button class="gbtn green" id="cvReply">● Reply</button><button class="gbtn grey" id="cvClose" style="max-width:40%">Just record</button></div>
+    </div>
+  </div>
 
   <div class="modal" id="evModal" hidden>
     <div class="mcard">
@@ -355,6 +406,7 @@ function drawEndCard(e) {
     const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#5db4ea'); gr.addColorStop(0.5, '#2b86cc'); gr.addColorStop(0.51, '#1f74b8'); gr.addColorStop(1, '#2b86cc');
     g.fillStyle = gr; g.fillRect(0, 0, W, H);
     meme(W / 2, H * 0.46, 44 * U * (0.6 + 0.4 * ease(q)));
+    word(S.replyTo ? 'ROUND ' + (roundNo(S.replyTo) + 1) + ' · YOUR MOVE' : 'YOUR MOVE', W / 2, H * 0.7, 13 * U * (0.6 + 0.4 * ease(q)), 0, q, '#ffe600');
     g.fillStyle = '#f7941d'; g.fillRect(0, H - 6 * U, W, 6 * U);
     if (e < 0.1) { g.fillStyle = 'rgba(255,255,255,0.8)'; g.fillRect(0, 0, W, H); }
   }
@@ -1058,6 +1110,7 @@ function drawSmall(now) {
   if (S.thumbUntil && now < S.thumbUntil) { drawThumb(); return; }
   if (S.introStart && now >= S.introStart && now < S.introStart + INTRO * 1000) { INTROS.draw((now - S.introStart) / 1000, now, t); return; }
   drawCam(now, t);
+  if (S.recording && !S.avatar && S.introStart && now > S.introStart + (INTRO + 0.8) * 1000) { try { S.avatar = makeAvatar(); } catch (e) { S.avatar = ''; } }
   drawEvidence(now);
   drawOverlay(now);
 }
@@ -1182,7 +1235,7 @@ async function startWC() {
       }
     } catch (e) {}
   })();
-  if (S.bleepOn || S.subsOn) startMicCapture(st);
+  startMicCapture(st, (S.bleepOn || S.subsOn) ? BLEEP_MAX_SEC : 45);
   if (S.subsOn) st.gif = { frames: [], last: -1e9, W: Math.round(W / 2 / 2) * 2, H: Math.round(H / 2 / 2) * 2, truncated: false };
   S.wc = st;
   return true;
@@ -1231,7 +1284,8 @@ async function finishWC() {
   S.wc = null;
   afterRecording();
   let bleeps = null;
-  if (st.mic && st.mic.len) {
+  if (st.mic && st.mic.len) st.loud = micLoudness(st);
+  if (st.mic && st.mic.len && (S.bleepOn || S.subsOn)) {
     bleeps = [];
     showScan(true);
     try {
@@ -1255,6 +1309,7 @@ async function finishWC() {
   showResult(blob, 'video/webm');
   setGif(st.gifBlob);
   renderBleeps();
+  prepareRound(st);
 }
 
 /* ---------- auto-bleep: on-device speech recognition finds swears, audio gets bleeped ---------- */
@@ -1263,11 +1318,11 @@ const SWEAR_ROOTS = /(fuck|shit|cunt|bitch|nigg|fagg|wank|twat|slut|whore|mother
 const SWEAR_EXACT = /^(ass|arse|dick|dicks|cock|cocks|prick|pricks|piss|pissed|bastard|bastards|fag|fags|bollocks|tits|f\*+\w*|s\*+t\w*|b\*+h\w*|c\*+t\w*)$/;
 const isSwear = t => { const w = (t || '').toLowerCase().replace(/[^a-z*]/g, ''); return !!w && (SWEAR_ROOTS.test(w) || SWEAR_EXACT.test(w)); };
 try { S.bleepOn = localStorage.getItem('faceme.bleep') === '1'; } catch (e) {}
-function startMicCapture(st) {
+function startMicCapture(st, maxSec) {
   try {
     if (!A.mic) return;
     const sp = A.ac.createScriptProcessor(4096, 1, 1), z = A.ac.createGain(); z.gain.value = 0;
-    st.mic = { sp, z, bufs: [], ac0: null, len: 0, sr: A.ac.sampleRate, max: A.ac.sampleRate * BLEEP_MAX_SEC };
+    st.mic = { sp, z, bufs: [], ac0: null, len: 0, sr: A.ac.sampleRate, max: A.ac.sampleRate * (maxSec || BLEEP_MAX_SEC) };
     sp.onaudioprocess = e => {
       const m = st.mic; if (st.closing || m.len >= m.max) return;
       const d = e.inputBuffer.getChannelData(0);
@@ -1643,7 +1698,7 @@ $('recBtn').addEventListener('click', async () => {
   drawCam(t0, t0 / 1000); takeSnap();
   S.recLink = S.ev ? S.ev.link : ''; if (S.ev) planEvidence(); S.thumb = S.ev ? 'thisyou' : pickThumb(); drawThumb(); S.thumbUntil = t0 + THUMB * 1000;
   if (await startAnyRecording()) {
-    S.introKind = INTROS.pick(); S.slotted = false; S.introStart = t0 + THUMB * 1000;
+    S.avatar = ''; S.introKind = INTROS.pick(); S.slotted = false; S.introStart = t0 + THUMB * 1000;
     try { INTROS.sound(S.introKind, THUMB); } catch (e) { console.error(e); }
     setRecUI(true);
     if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {}
@@ -1658,6 +1713,7 @@ function showResult(blob, type) {
   const name = 'face-me-' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()) + '.' + ext;
   const url = URL.createObjectURL(blob);
   S.result = { blob, url, name, type };
+  S.round = baseRound(); S.chainEnc = ''; setSumWait(false); refreshChainEnc();
   $('outVideo').src = url;
   $('outSize').textContent = (blob.size / MB).toFixed(2) + ' MB';
   $('outSize').classList.toggle('over', blob.size > CAP);
@@ -1678,9 +1734,13 @@ function setGif(blob) {
 }
 const siteLink = () => /^https?:$/.test(location.protocol) ? location.origin + location.pathname.replace(/index\.html$/, '') : 'https://doolz99.github.io/faceme/';
 const SHARE_LINES = ['face me', 'watch with sound 🔊', 'I said what I said', 'no thoughts, just face', 'stop typing. face me', 'sound on 🔊'];
-const shareText = ig => (S.recLink ? '↪ ' + S.recLink + '\n' : '') + SHARE_LINES[Math.random() * SHARE_LINES.length | 0] + ' → ' + shareLink(ig);
+const shareText = ig => {
+  const pre = S.recLink ? '↪ ' + S.recLink + '\n' : '';
+  if (S.replyTo) { const h = S.round ? S.round.h : 1; return pre + '↩ reply #' + (roundNo(S.replyTo) + 1) + ' · ' + HEAT_E[h - 1] + ' ' + HEAT_W[h - 1] + '\ntap to see the chain + reply with your face → ' + shareLink(ig); }
+  return pre + SHARE_LINES[Math.random() * SHARE_LINES.length | 0] + ' · ↩ reply with your face → ' + shareLink(ig);
+};
 // Discord shows the wide strip GIF; Instagram crops previews to 1.91:1, so it gets its own pages
-const shareLink = ig => siteLink() + (ig ? 'i/' : 'v/') + (1 + Math.floor(Math.random() * 5)) + '/';
+const shareLink = ig => siteLink() + (ig ? 'i/' : S.replyTo ? 'c/' : 'v/') + (1 + Math.floor(Math.random() * 5)) + '/' + (S.chainEnc ? '#c=' + S.chainEnc : '');
 $('shareBtn').addEventListener('click', () => shareTo(false));
 $('igBtn').addEventListener('click', () => shareTo(true));
 async function shareTo(ig) {
@@ -1715,6 +1775,142 @@ document.addEventListener('visibilitychange', () => {
   if (S.recorder) wake(true);
   else if (!$('studio').hidden && (!S.videoTrack || S.videoTrack.readyState !== 'live')) startCamera();
 });
+
+/* ---------- reply chains: everything travels in the link (#c=...), nothing is stored ---------- */
+const HEAT_E = ['😎', '🙂', '😤', '🤬', '💀'], HEAT_W = ['chill', 'spicy', 'heated', 'furious', 'nuclear'], HEAT_C = ['#2b86cc', '#3f8fd0', '#e0a800', '#ef6b10', '#d0021b'];
+const STOP = new Set('a an the and or but so if then than that this these those to of in on at by for with from up down out over under again about into is are was were be been being am i im me my mine you your yours u ur he him his she her it its we us our they them their what which who whom whose when where why how all any both each few more most other some such no nor not only own same too very can will just dont do does did doing have has had having would could should shall may might must like yeah yes nah okay ok um uh oh well really gonna wanna got get gets thing things know mean think said say says go going went one also there here because cause lol literally actually basically right'.split(' '));
+const b64u = u8 => { let s = ''; for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+async function packChain(obj) {
+  const raw = new TextEncoder().encode(JSON.stringify(obj));
+  if (window.CompressionStream) { try { const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); return 'z' + b64u(z); } catch (e) {} }
+  return 'j' + b64u(raw);
+}
+async function unpackChain(s) {
+  const u = unb64u(s.slice(1));
+  const raw = s[0] === 'z' ? new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()) : u;
+  const o = JSON.parse(new TextDecoder().decode(raw));
+  if (!o || !Array.isArray(o.r) || !o.r.length) throw new Error('bad chain');
+  o.n = o.n | 0; o.r = o.r.slice(-30).map(x => ({ a: String(x.a || '').slice(0, 96), s: String(x.s || '').slice(0, 120), h: Math.max(1, Math.min(5, x.h | 0 || 1)), d: Math.max(0, +x.d || 0), b: Math.max(0, x.b | 0), t: +x.t || 0, l: /^https:\/\/(?:\w+\.)?(discord(?:app)?\.com|instagram\.com|x\.com|twitter\.com)\//.test(x.l || '') ? String(x.l).slice(0, 200) : '' }));
+  return o;
+}
+// avatar: 10x10 luminance (4 bits) + one tint colour, ~72 characters
+const avc = document.createElement('canvas'); avc.width = avc.height = 10; const avx = avc.getContext('2d', { willReadFrequently: true });
+function makeAvatar() {
+  const W = cv.width, H = cv.height, side = Math.min(W, H * 0.74);
+  avx.imageSmoothingEnabled = true; avx.drawImage(cv, (W - side) / 2, H * 0.03, side, side, 0, 0, 10, 10);
+  const d = avx.getImageData(0, 0, 10, 10).data, out = new Uint8Array(53); let r = 0, gg2 = 0, b = 0, n = 0;
+  for (let y = 2; y < 8; y++) for (let x = 2; x < 8; x++) { const i = (y * 10 + x) * 4; r += d[i]; gg2 += d[i + 1]; b += d[i + 2]; n++; }
+  out[0] = r / n; out[1] = gg2 / n; out[2] = b / n;
+  for (let i = 0; i < 100; i++) { const l = Math.min(15, Math.round((d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11) / 17)); out[3 + (i >> 1)] |= i & 1 ? l : l << 4; }
+  return b64u(out);
+}
+function drawAvatar(c, a) {
+  const x = c.getContext('2d'); c.width = c.height = 10; x.fillStyle = '#222'; x.fillRect(0, 0, 10, 10);
+  let u; try { u = unb64u(a); } catch (e) { return; } if (u.length < 53) return;
+  const tl = Math.max(30, u[0] * .3 + u[1] * .59 + u[2] * .11), img = x.createImageData(10, 10);
+  for (let i = 0; i < 100; i++) { const l = ((i & 1 ? u[3 + (i >> 1)] & 15 : u[3 + (i >> 1)] >> 4)) / 15, k = l * 255 / tl, w = Math.max(0, l - .72) * 2.2;
+    for (let j = 0; j < 3; j++) img.data[i * 4 + j] = Math.min(255, u[j] * k * (1 - w) + 255 * w); img.data[i * 4 + 3] = 255; }
+  x.putImageData(img, 0, 0);
+}
+// instant summary: the strongest sentence of what was said
+function summarize(words) {
+  const text = words.map(w => w.text).join(' ').replace(/\s+/g, ' ').trim(); if (!text) return '';
+  const sents = text.split(/(?<=[.!?])\s+/).filter(s => s.replace(/[^a-z]/gi, '').length > 3); if (!sents.length) return '';
+  const toks = s => (s.toLowerCase().match(/[a-z']+/g) || []).map(w => w.replace(/'/g, '')).filter(w => w.length > 2 && !STOP.has(w));
+  const freq = {}; sents.forEach(s => toks(s).forEach(w => { freq[w] = (freq[w] || 0) + 1; }));
+  let best = sents[0], bs = -1;
+  sents.forEach((s, i) => { const t = toks(s); if (!t.length) return; const sc = t.reduce((a, w) => a + freq[w] + (w.length > 5 ? .5 : 0), 0) / Math.sqrt(t.length + 2) + (i === 0 ? .6 : 0); if (sc > bs) { bs = sc; best = s; } });
+  let out = best.split(' ').map(w => isSwear(w) ? maskWord(w) : w).join(' ');
+  if (out.length > 90) { out = out.slice(0, 87); out = out.slice(0, out.lastIndexOf(' ') > 40 ? out.lastIndexOf(' ') : 87).replace(/[,;:\s]+$/, '') + '…'; }
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
+function micLoudness(st) {
+  const m = st.mic; if (!m || !m.bufs.length) return -60; let s = 0, n = 0;
+  for (const b of m.bufs) for (let i = 0; i < b.length; i += 16) { s += b[i] * b[i]; n++; }
+  return n ? 10 * Math.log10(s / n + 1e-9) : -60;
+}
+function heatOf(words, dur, loudDb) {
+  const sw = words.filter(w => isSwear(w.text)).length, wps = dur > 3 ? words.length / dur : 0;
+  return Math.max(1, Math.min(5, 1 + (sw > 0) + (sw > 2) + (wps > 2.8) + (loudDb > -20)));
+}
+const roundNo = c => c ? c.r.length + (c.n || 0) : 0;
+function setSumWait(on) {
+  S.sumPending = on;
+  ['shareBtn', 'igBtn'].forEach(id => { const b = $(id); if (b) { b.disabled = on; b.style.opacity = on ? .5 : ''; } });
+  $('sumNote').hidden = !on;
+}
+let encSeq = 0;
+async function refreshChainEnc() {
+  const my = ++encSeq;
+  if (!S.round) { S.chainEnc = ''; return; }
+  const base = S.replyTo ? { r: S.replyTo.r.map(x => ({ ...x })), n: S.replyTo.n || 0 } : { r: [], n: 0 };
+  if (S.replyTo && S.recLink && base.r.length && !base.r[base.r.length - 1].l) base.r[base.r.length - 1].l = S.recLink;
+  base.r.push(S.round);
+  const strip = c => ({ n: c.n, r: c.r.map(x => { const o = { a: x.a, h: x.h, d: Math.round(x.d), t: x.t }; if (x.s) o.s = x.s; if (x.b) o.b = x.b; if (x.l) o.l = x.l; return o; }) });
+  let c = strip(base), enc = await packChain(c);
+  while (enc.length > 1300 && c.r.length > 1) { c.r.shift(); c.n++; enc = await packChain(c); }
+  if (my === encSeq) S.chainEnc = enc;
+}
+function baseRound() { return { a: S.avatar || '', s: '', h: 1, d: S.stoppedAt && S.recStart ? (S.stoppedAt - S.recStart) / 1000 : 0, b: 0, t: Math.floor(Date.now() / 1000), l: '' }; }
+async function prepareRound(st) {
+  if (!S.round) return;
+  if (!st || !st.mic || !st.mic.len) { refreshChainEnc(); return; }
+  const loud = st.loud == null ? micLoudness(st) : st.loud, dur = S.round.d || st.mic.len / st.mic.sr;
+  const finish = words => { if (words && words.length) { S.round.s = summarize(words); S.round.h = heatOf(words, Math.min(dur, st.mic.len / st.mic.sr), loud); S.round.b = words.filter(w => isSwear(w.text)).length; } };
+  if (st.words) { finish(st.words); await refreshChainEnc(); return; }
+  await refreshChainEnc(); setSumWait(true);
+  const myRound = S.round;
+  try { const words = await Promise.race([transcribe(st), new Promise(r => setTimeout(() => r(null), 25000))]); if (S.round === myRound) finish(words); }
+  catch (e) { console.error(e); }
+  if (S.round === myRound) { await refreshChainEnc(); setSumWait(false); }
+}
+const ago = t => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function renderChain(c) {
+  const R = c.r, N = roundNo(c), one = N === 1, total = R.reduce((a, x) => a + x.d, 0), maxH = Math.max(...R.map(x => x.h)), sw = R.reduce((a, x) => a + x.b, 0);
+  const counts = {}; R.forEach(x => (x.s.toLowerCase().match(/[a-z']+/g) || []).forEach(w => { w = w.replace(/'/g, ''); if (w.length > 3 && !STOP.has(w) && !w.includes('*')) counts[w] = (counts[w] || 0) + 1; }));
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).slice(0, 10);
+  $('cvSub').textContent = one ? 'a reply for you' : 'reply chain · ' + N + ' rounds';
+  $('cvTitle').textContent = one ? '👀 Someone wants you to FACE them' : HEAT_E[maxH - 1] + ' The ' + (top[0] ? top[0][0] : 'face') + ' chain';
+  $('cvText').textContent = one ? 'They replied with their face instead of typing. Your move: reply with yours and it becomes a chain.' : N + ' replies so far. Started ' + ago(R[0].t) + ', last reply ' + ago(R[R.length - 1].t) + '. Nobody has backed down.';
+  const fmtD = s => Math.floor(s / 60) + 'm ' + String(Math.round(s % 60)).padStart(2, '0') + 's';
+  $('cvChips').innerHTML = [one ? '' : N + ' rounds', fmtD(total) + ' of face', '<span class="chip' + (maxH >= 3 ? ' hot' : '') + '">' + HEAT_E[maxH - 1] + ' ' + HEAT_W[maxH - 1] + '</span>', sw ? '🤬 ×' + sw + ' bleeped' : ''].filter(Boolean).map(x => x.startsWith('<span') ? x : '<span class="chip">' + x + '</span>').join('');
+  $('cvHeatBox').hidden = R.length < 2;
+  if (R.length >= 2) {
+    const hc = $('cvHeat'), x = hc.getContext('2d'), W = hc.width, H = hc.height, px = i => 20 + i * (W - 40) / (R.length - 1), py = h => H - 12 - (h - 1) / 4 * (H - 28);
+    x.clearRect(0, 0, W, H); const gr = x.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, '#2b86cc'); gr.addColorStop(1, '#d0021b');
+    x.beginPath(); R.forEach((r, i) => i ? x.lineTo(px(i), py(r.h)) : x.moveTo(px(i), py(r.h))); x.lineTo(px(R.length - 1), H); x.lineTo(px(0), H); x.closePath(); x.globalAlpha = .15; x.fillStyle = gr; x.fill(); x.globalAlpha = 1;
+    x.beginPath(); R.forEach((r, i) => i ? x.lineTo(px(i), py(r.h)) : x.moveTo(px(i), py(r.h))); x.strokeStyle = gr; x.lineWidth = 3; x.stroke();
+    R.forEach((r, i) => { x.fillStyle = '#fff'; x.beginPath(); x.arc(px(i), py(r.h), 6, 0, 7); x.fill(); x.strokeStyle = HEAT_C[r.h - 1]; x.lineWidth = 3; x.stroke(); x.font = '14px sans-serif'; x.textAlign = 'center'; x.fillText(HEAT_E[r.h - 1], px(i), py(r.h) - 12); });
+  }
+  const tl = $('cvTl'); tl.className = 'tl' + (one ? ' one' : ''); tl.innerHTML = c.n ? '<div class="more">+' + c.n + ' earlier round' + (c.n > 1 ? 's' : '') + '</div>' : '';
+  R.forEach((r, i) => {
+    const side = (c.n + i) % 2 ? 'b' : 'a', col = HEAT_C[r.h - 1], d = document.createElement('div'); d.className = 'r ' + side;
+    d.innerHTML = '<div class="dot" style="background:' + col + '">' + (c.n + i + 1) + '</div><div class="card" style="border-' + (side === 'a' ? 'right' : 'left') + ':4px solid ' + col + '"><div class="who"><canvas></canvas><span>' + HEAT_E[r.h - 1] + '</span>' + ago(r.t) + '</div>' +
+      (r.s ? '<p>' + esc(r.s) + '</p>' : '<p class="none">🎤 said it with their face</p>') +
+      '<div class="meta"><span>▶ ' + fmt(r.d) + (r.b ? ' · 🤬×' + r.b : '') + '</span>' + (r.l ? '<a href="' + esc(r.l) + '" target="_blank" rel="noopener">open ↗</a>' : '') + '</div></div>';
+    tl.appendChild(d); drawAvatar(d.querySelector('canvas'), r.a);
+  });
+  const cols = ['#d0021b', '#2b86cc', '#ef6b10', '#1f74b8', '#e0a800', '#57b02a', '#6b7b8a'];
+  $('cvCloud').hidden = one || top.length < 3;
+  $('cvCloud').innerHTML = top.map(([w, n], i) => '<span style="font-size:' + Math.round(13 + 17 * n / top[0][1] - i * .6) + 'px;color:' + cols[i % cols.length] + '">' + esc(i ? w : w.toUpperCase()) + '</span>').join('');
+  $('cvReply').textContent = '● Reply · round ' + (N + 1);
+}
+function openChain(c) { renderChain(c); $('chainView').hidden = false; $('chainView').scrollTop = 0; }
+function setReplyUI() {
+  const c = S.replyTo; $('replyBar').hidden = !c; if (!c) return;
+  drawAvatar($('replyAv'), c.r[c.r.length - 1].a); $('replyTxt').textContent = '↩ replying · round ' + (roundNo(c) + 1);
+}
+$('cvReply').addEventListener('click', () => { S.replyTo = S.chainIn; $('chainView').hidden = true; setReplyUI(); if ($('studio').hidden) $('againBtn').click(); });
+$('cvClose').addEventListener('click', () => { $('chainView').hidden = true; });
+$('replyBar').addEventListener('click', e => { if (e.target.closest('#replyX')) return; if (S.replyTo) openChain(S.replyTo); });
+$('replyX').addEventListener('click', () => { S.replyTo = null; setReplyUI(); });
+(async () => {
+  const m = location.hash.match(/[#&]c=([A-Za-z0-9_-]+)/); if (!m) return;
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  try { S.chainIn = await unpackChain(m[1]); await fontReady; openChain(S.chainIn); } catch (e) { console.error(e); toast('That reply link is broken'); }
+})();
 
 /* ---------- PWA ---------- */
 (function pwa() {
