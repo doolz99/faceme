@@ -885,7 +885,7 @@ async function startWC() {
     } catch (e) {}
   })();
   if (S.bleepOn || S.subsOn) startMicCapture(st);
-  if (S.subsOn) st.gif = { frames: [], last: -1e9, W: Math.round(W * 2 / 3 / 2) * 2, H: Math.round(H * 2 / 3 / 2) * 2, truncated: false };
+  if (S.subsOn) st.gif = { frames: [], last: -1e9, W: Math.round(W / 2 / 2) * 2, H: Math.round(H / 2 / 2) * 2, truncated: false };
   S.wc = st;
   return true;
 }
@@ -1053,17 +1053,19 @@ function layoutPhrases(words, x, W) {
 }
 function drawSubs(x, W, H, L, t) {
   const p = L.phrases.find(q => t >= q.show && t <= q.hide); if (!p) return;
-  const { fs, sp } = L, lh = fs * 1.12, n = p.lines.length, bottom = H * 0.76;
-  const widths = p.lines.map(l => l.reduce((a, q) => a + q.w, 0) + sp * (l.length - 1)), bw = Math.max(...widths) + fs * 0.6, bh = lh * n + fs * 0.25;
-  x.fillStyle = 'rgba(0,0,0,0.6)';
-  const bx = (W - bw) / 2, by = bottom - bh; x.beginPath(); x.moveTo(bx + 8, by); x.arcTo(bx + bw, by, bx + bw, by + bh, 8); x.arcTo(bx + bw, by + bh, bx, by + bh, 8); x.arcTo(bx, by + bh, bx, by, 8); x.arcTo(bx, by, bx + bw, by, 8); x.closePath(); x.fill();
-  x.font = fs + 'px Anton, Impact, sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'left'; x.lineJoin = 'round'; x.lineWidth = Math.max(3, fs * 0.16); x.strokeStyle = '#000';
+  const { fs, sp } = L, lh = fs * 1.15, n = p.lines.length, bottom = H * 0.77;
+  const widths = p.lines.map(l => l.reduce((a, q) => a + q.w, 0) + sp * (l.length - 1)), bw = Math.min(W - 4, Math.max(...widths) + fs * 0.7), bh = lh * n + fs * 0.3;
+  const bx = (W - bw) / 2, by = bottom - bh;
+  x.fillStyle = '#000'; x.fillRect(bx - 3, by - 3, bw + 6, bh + 6);
+  x.fillStyle = '#ffd400'; x.fillRect(bx, by, bw, bh);
+  x.font = fs + 'px Anton, Impact, sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'left';
   p.lines.forEach((l, li) => {
-    let cx = (W - widths[li]) / 2; const cy = by + fs * 0.125 + lh * (li + 0.5);
+    let cx = (W - widths[li]) / 2; const cy = by + fs * 0.15 + lh * (li + 0.5);
     for (const w of l) {
-      const txt = w.text.toUpperCase();
-      x.fillStyle = (t >= w.s - 0.05 && t <= w.e + 0.1) ? '#ffe600' : (t > w.e ? '#ffffff' : '#c9d1d9');
-      x.strokeText(txt, cx, cy); x.fillText(txt, cx, cy); cx += w.w + sp;
+      const txt = w.text.toUpperCase(), now = t >= w.s - 0.05 && t <= w.e + 0.1;
+      if (now) { x.fillStyle = '#d0021b'; x.fillRect(cx - sp * 0.4, cy - lh * 0.48, w.w + sp * 0.8, lh * 0.96); }
+      x.fillStyle = now ? '#ffffff' : (t > w.e ? '#111111' : '#6b5d00');
+      x.fillText(txt, cx, cy); cx += w.w + sp;
     }
   });
 }
@@ -1119,20 +1121,35 @@ async function buildGif(st, words) {
   const ws = words.map(w => ({ text: (S.bleepOn && isSwear(w.text)) ? maskWord(w.text) : w.text, s: w.ws + off, e: w.we + off }));
   const L = layoutPhrases(ws, x, W);
   const frames = G.frames.slice().sort((a, b) => a.t - b.t), gif = E.GIFEncoder();
-  const num = String(Math.floor(100000 + Math.random() * 900000));
-  const put = (delay) => { const d = x.getImageData(0, 0, W, H).data, pal = E.quantize(d, 96), idx = E.applyPalette(d, pal); gif.writeFrame(idx, W, H, { palette: pal, delay }); };
-  for (let k = 0; k < 6; k++) { drawTicket(x, W, H, k, num); put(Math.round(1000 / GIF_FPS)); }
-  for (let i = 0; i < frames.length; i++) {
-    const bmp = await createImageBitmap(frames[i].b); x.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close();
-    drawSubs(x, W, H, L, frames[i].t + 0.5 / GIF_FPS);
-    drawStrip(x, W, H, i);
-    put(Math.round(1000 / GIF_FPS));
-    if (i % 6 === 0) { $('scanFill').style.width = Math.round(i / frames.length * 100) + '%'; await new Promise(r => setTimeout(r, 0)); }
-  }
-  if (G.truncated) {
-    x.fillStyle = '#111'; x.fillRect(0, 0, W, H);
-    wordOn(x, 'WATCH THE VIDEO', W / 2, H * 0.42, W * 0.1); wordOn(x, 'FOR THE REST 👇', W / 2, H * 0.6, W * 0.1);
-    put(2000);
+  const num = String(Math.floor(100000 + Math.random() * 900000)), FD = Math.round(1000 / GIF_FPS);
+  const render = async (i) => {
+    if (i < 6) { drawTicket(x, W, H, i, num); return; }
+    const f = frames[i - 6];
+    if (!f) { x.fillStyle = '#111'; x.fillRect(0, 0, W, H); wordOn(x, 'WATCH THE VIDEO', W / 2, H * 0.42, W * 0.1); wordOn(x, 'FOR THE REST 👇', W / 2, H * 0.6, W * 0.1); drawStrip(x, W, H, i); return; }
+    const bmp = await createImageBitmap(f.b); x.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close();
+    drawSubs(x, W, H, L, f.t + 0.5 / GIF_FPS); drawStrip(x, W, H, i);
+  };
+  const total = 6 + frames.length + (G.truncated ? 1 : 0);
+  // pass 1: one shared palette from a sample of frames
+  const pick = [0, 1]; for (let i = 6; i < total; i += Math.max(1, Math.floor((total - 6) / 10))) pick.push(i);
+  const samp = new Uint8Array(W * H * 4 * pick.length);
+  for (let k = 0; k < pick.length; k++) { await render(pick[k]); samp.set(x.getImageData(0, 0, W, H).data, k * W * H * 4); }
+  const pal = E.quantize(samp, 59).concat([[208, 2, 27], [255, 212, 0], [0, 0, 0], [255, 255, 255]]);
+  const TI = pal.length, full = pal.concat([[1, 2, 3]]);
+  // pass 2: encode; later frames only keep pixels that changed
+  let prev = null;
+  for (let i = 0; i < total; i++) {
+    await render(i);
+    const idx = E.applyPalette(x.getImageData(0, 0, W, H).data, pal);
+    const delay = (G.truncated && i === total - 1) ? 2000 : FD;
+    if (!prev) gif.writeFrame(idx, W, H, { palette: full, delay });
+    else {
+      const out = new Uint8Array(idx.length);
+      for (let j = 0; j < idx.length; j++) out[j] = idx[j] === prev[j] ? TI : idx[j];
+      gif.writeFrame(out, W, H, { transparent: true, transparentIndex: TI, delay, dispose: 1 });
+    }
+    prev = idx;
+    if (i % 6 === 0) { $('scanFill').style.width = Math.round(i / total * 100) + '%'; await new Promise(r => setTimeout(r, 0)); }
   }
   gif.finish();
   return new Blob([gif.bytes()], { type: 'image/gif' });
@@ -1433,6 +1450,7 @@ setShyUI();
 if (S.shy) { $('shyBtn').classList.add('loading'); loadShy().then(ok => { $('shyBtn').classList.remove('loading'); if (!ok) { S.shy = false; setShyUI(); } }); }
 resetMeter();
 startCamera();
+
 
 
 
