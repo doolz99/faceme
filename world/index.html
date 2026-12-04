@@ -31,13 +31,14 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 </head>
 <body>
 <canvas id="gl"></canvas>
-<div id="bar" class="out"><div id="note" class="in">FaceMe World · prototype · the masks are all you for now</div><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button></div>
+<div id="bar" class="out"><div id="note" class="in">FaceMe World · prototype · the masks are all you for now</div><button id="modeBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000;font-weight:700">Orb ▸</button><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button></div>
 <div id="pad">
   <button class="up out" id="bF" aria-label="Step forward">▲</button>
   <button class="out" id="bL" aria-label="Turn left">◀</button>
   <button class="out" id="bB" aria-label="Step back">▼</button>
   <button class="out" id="bR" aria-label="Turn right">▶</button>
 </div>
+<form id="sayF" class="out" style="position:fixed;left:8px;bottom:124px;display:flex;gap:4px;padding:4px;width:min(calc(100vw - 194px),340px);box-sizing:border-box"><label for="say" style="position:absolute;left:-9999px">Type</label><input id="say" class="in" autocomplete="off" placeholder="type… (Enter to send)" style="flex:1;min-width:0;height:24px;font:inherit;padding:0 6px;background:#fff;color:#000;outline:none"><button class="out" style="font:inherit;color:#000;padding:0 10px">Say</button></form>
 <div id="hud" class="out">
   <div class="stat"><div class="lcd in" id="sRoom">01</div>ROOM</div>
   <canvas id="face" class="in" width="48" height="48"></canvas>
@@ -47,7 +48,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
   <div class="title"><span>FACEME_WORLD.EXE</span><span class="x out">✕</span></div>
   <div class="body">
     <div style="display:flex;gap:12px;align-items:flex-start"><svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="4" width="28" height="22" fill="#000080"/><rect x="5" y="7" width="22" height="16" fill="#3cff5a"/><rect x="10" y="12" width="4" height="4" fill="#000"/><rect x="18" y="12" width="4" height="4" fill="#000"/><rect x="11" y="18" width="10" height="2" fill="#000"/><rect x="12" y="26" width="8" height="3" fill="#808080"/></svg>
-    <div>Welcome to <b>FaceMe World</b>.<br><br>Walk with the arrows, WASD or swipes.<br>Your face becomes a floating mask.</div></div>
+    <div>Welcome to <b>FaceMe World</b>.<br><br>You start as a floating orb that types.<br>Press <b>Orb ▸</b> to show more: a hidden mask, then your face.<br><br>Walk with the arrows, WASD or swipes.</div></div>
     <button id="go" class="btn out">Enter</button>
     <div id="err" style="color:#a00"></div>
   </div></div></div>
@@ -116,7 +117,7 @@ cvs.addEventListener('pointerup', e => { const dx = e.clientX - sx, dy = e.clien
 
 // ---------- camera + face ----------
 const vid = document.createElement('video'); vid.playsInline = true; vid.muted = true;
-const lo = document.createElement('canvas'); lo.width = 72; lo.height = 72; let FA = 4 / 3; let mb = null; const lx = lo.getContext('2d', { willReadFrequently: true });
+const lo = document.createElement('canvas'); lo.width = 72; lo.height = 72; const revealNoise = new Float32Array(72 * 72).map(() => Math.random()); let FA = 4 / 3; let mb = null; const lx = lo.getContext('2d', { willReadFrequently: true });
 const det = document.createElement('canvas'); det.width = 64; det.height = 48; const dx = det.getContext('2d');
 const faceC = document.getElementById('face'), fx = faceC.getContext('2d');
 const tex = new T.CanvasTexture(lo); tex.magFilter = T.NearestFilter; tex.minFilter = T.NearestFilter; tex.colorSpace = T.SRGBColorSpace;
@@ -127,6 +128,7 @@ const N = 478, maskGeo = new T.BufferGeometry();
 const pos = new Float32Array(N * 3), uv = new Float32Array(N * 2);
 maskGeo.setAttribute('position', new T.BufferAttribute(pos, 3)); maskGeo.setAttribute('uv', new T.BufferAttribute(uv, 2));
 const maskMat = new T.MeshBasicMaterial({ map: tex, side: T.FrontSide, fog: false });
+const hiddenMat = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x8a8a86, roughness: .55, flatShading: true, side: T.FrontSide });
 // the back: flat green glow with a subtle digital shimmer (animated each frame)
 const backC = document.createElement('canvas'); backC.width = 32; backC.height = 32; const bcx = backC.getContext('2d');
 const woodTex = new T.CanvasTexture(backC); woodTex.magFilter = T.NearestFilter; woodTex.minFilter = T.NearestFilter; woodTex.colorSpace = T.SRGBColorSpace;
@@ -141,7 +143,11 @@ const wireMat = new T.MeshBasicMaterial({ color: 0x9dff9a, wireframe: true, tran
 const haloTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
   gr.addColorStop(0, 'rgba(220,255,200,.9)'); gr.addColorStop(.25, 'rgba(90,255,110,.55)'); gr.addColorStop(.6, 'rgba(20,200,60,.18)'); gr.addColorStop(1, 'rgba(0,120,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; })();
 const haloMat = new T.SpriteMaterial({ map: haloTex, blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
-function makeMask() { const g = new T.Group(); const m = new T.Mesh(maskGeo, maskMat), bk = new T.Mesh(maskGeo, backMat), w = new T.Mesh(maskGeo, wireMat); g.add(m, bk, w); g.visible = false; scene.add(g);
+function makeMask() { const g = new T.Group(); const m = new T.Mesh(maskGeo, maskMat), bk = new T.Mesh(maskGeo, backMat), w = new T.Mesh(maskGeo, wireMat); g.add(m, bk, w); scene.add(g);
+  g.userData.face = [m, bk, w]; g.userData.faceMesh = m; [m, bk, w].forEach(x => x.visible = false);
+  const orb = new T.Sprite(orbMat), core = new T.Sprite(orbCoreMat); orb.scale.setScalar(1.2); core.scale.setScalar(.35); g.add(orb, core); g.userData.orb = [orb, core];
+  const ty = new T.Sprite(typeMat); ty.position.set(0, .85, 0); ty.scale.set(2.4, .6, 1); g.add(ty); g.userData.type = ty;
+  const said = [0, 1, 2].map(() => { const sp = new T.Sprite(new T.SpriteMaterial({ map: lineTexs[0], transparent: true, depthWrite: false, fog: false })); sp.visible = false; g.add(sp); return sp; }); g.userData.said = said;
   const h = new T.Sprite(haloMat); h.position.set(0, .05, -.3); h.scale.setScalar(1.4); h.renderOrder = -1; g.add(h); g.userData.halo = h;
   const l = new T.PointLight(0x46ff5a, 0, 6, 1.4); l.position.set(0, .05, -.5); g.add(l); g.userData.light = l; attachHands(g); return g; }
 
@@ -170,6 +176,18 @@ function updateMask(L) {
   maskGeo.attributes.position.needsUpdate = true; maskGeo.attributes.uv.needsUpdate = true; maskGeo.computeBoundingSphere();
 }
 
+// ---------- orb + live typing ----------
+const glowTex = (inner, outer) => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, inner); gr.addColorStop(.35, outer); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; };
+const orbMat = new T.SpriteMaterial({ map: glowTex('rgba(200,255,210,.9)', 'rgba(60,255,120,.35)'), blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+const orbCoreMat = new T.SpriteMaterial({ map: glowTex('rgba(255,255,255,1)', 'rgba(200,255,220,.6)'), blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+const typeC = document.createElement('canvas'); typeC.width = 512; typeC.height = 128; const tcx = typeC.getContext('2d'); const typeTex = new T.CanvasTexture(typeC); typeTex.colorSpace = T.SRGBColorSpace;
+const typeMat = new T.SpriteMaterial({ map: typeTex, transparent: true, depthWrite: false, fog: false });
+const lineTexs = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 512; c.height = 128; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.userData = { c }; return t; });
+let mode = 'orb', liveText = '', saidLines = [], lineSlot = 0, revealT = -1e9;
+function drawText(x, txt, cursor, alpha) { x.clearRect(0, 0, 512, 128); if (!txt && !cursor) return; x.font = '30px Tahoma, "MS Sans Serif", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  let t = txt; while (x.measureText(t).width > 480 && t.length > 1) t = t.slice(1); if (t !== txt) t = '…' + t.slice(1);
+  const out = t + (cursor ? '▌' : ''); x.lineWidth = 6; x.strokeStyle = 'rgba(0,0,0,.85)'; x.globalAlpha = alpha; x.strokeText(out, 256, 64); x.fillStyle = '#d8ffe0'; x.fillText(out, 256, 64); x.globalAlpha = 1; }
+function sendLine(txt) { if (!txt.trim()) return; const tx = lineTexs[lineSlot]; drawText(tx.userData.c.getContext('2d'), txt, false, 1); tx.needsUpdate = true; saidLines.push({ slot: lineSlot, t0: performance.now() }); lineSlot = (lineSlot + 1) % 3; if (saidLines.length > 3) saidLines.shift(); }
 // ---------- hands: only tracked hard while they're in shot ----------
 const HAND_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 let faceXf = null, handLm = null, handTs = 0, handSeen = 0, handStyle = 'glove', hands = [];
@@ -234,7 +252,8 @@ function trackHands(now, vw, vh, sw, sh) {
   if (handLm && faceXf && now - handTs > gapMs) { handTs = now; try { const r = handLm.detectForVideo(hcv, now); hands = (r && r.landmarks) || []; if (hands.length) { handSeen = now; hands.slice(0, 2).forEach((L, k) => buildHand(k, L)); } } catch (e) {} }
   if (hands.length && now - handSeen < 400) featherHands(hands.slice(0, 2));
   const show = now - handSeen < 400;
-  masks.forEach(m => (m.g.userData.hands || []).forEach((h, k) => { const on = show && k < hands.length; h.mg.visible = on && handStyle === 'glove'; h.mr.visible = on && handStyle === 'real'; }));
+  const style = mode === 'hidden' ? 'glove' : handStyle;
+  masks.forEach(m => (m.g.userData.hands || []).forEach((h, k) => { const on = show && k < hands.length && mode !== 'orb'; h.mg.visible = on && style === 'glove'; h.mr.visible = on && style === 'real'; }));
 }
 document.getElementById('handBtn').addEventListener('click', e => { handStyle = handStyle === 'glove' ? 'real' : 'glove'; e.target.textContent = 'Hands: ' + (handStyle === 'glove' ? 'Glove' : 'Real'); });
 addEventListener('keydown', e => { if (e.key.toLowerCase() === 'h') document.getElementById('handBtn').click(); });
@@ -249,7 +268,7 @@ function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const 
 
 // tracking plumbing
 let trk = null, busy = false;
-function gotFace(L, now) { seenAt = now; const Sm = lastL ? L.map((q, i) => ({ x: lastL[i].x + (q.x - lastL[i].x) * .6, y: lastL[i].y + (q.y - lastL[i].y) * .6, z: lastL[i].z + (q.z - lastL[i].z) * .6 })) : L; updateMask(Sm); lastL = Sm; masks.forEach(m => m.g.visible = true); }
+function gotFace(L, now) { seenAt = now; const Sm = lastL ? L.map((q, i) => ({ x: lastL[i].x + (q.x - lastL[i].x) * .6, y: lastL[i].y + (q.y - lastL[i].y) * .6, z: lastL[i].z + (q.z - lastL[i].z) * .6 })) : L; updateMask(Sm); lastL = Sm; }
 const mv = document.createElement('canvas'); mv.width = 16; mv.height = 12; const mvx = mv.getContext('2d', { willReadFrequently: true }); let mvPrev = null;
 function moved() { mvx.drawImage(det, 0, 0, 16, 12); const d = mvx.getImageData(0, 0, 16, 12).data; let diff = 0; if (mvPrev) for (let i = 0; i < d.length; i += 4) diff += Math.abs(d[i + 1] - mvPrev[i + 1]); mvPrev = d; return !mvPrev || diff > 16 * 12 * 3; }
 const note = t => { document.getElementById('note').textContent = t; };
@@ -275,7 +294,7 @@ let hb = null, ft = 1 / 60, fc = 0, seenAt = 0, last = performance.now(), lmTs =
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   // camera feed -> crunchy texture + HUD face
-  if (vid.readyState >= 2) {
+  if (vid.readyState >= 2 && mode !== 'orb') {
     const vw = vid.videoWidth, vh = vid.videoHeight, sw = vw, sh = vh;
     if (Math.abs(FA - vw / vh) > .01) { FA = vw / vh; det.height = Math.max(24, Math.round(det.width / FA)); hcv.height = hOut.height = hMask.height = Math.round(hcv.width / FA); }
     lx.save(); lx.filter = `brightness(${gain.toFixed(2)}) contrast(${(1 + (gain - 1) * .35).toFixed(2)}) saturate(${Math.max(.6, 1.3 - gain * .25).toFixed(2)})`;
@@ -286,6 +305,7 @@ function frame(now) {
     { const b = mb || { x0: 0, y0: 0, w: 1, h: 1 }; lx.translate(lo.width, 0); lx.scale(-1, 1);
       lx.drawImage(vid, (vw - sw) / 2 + (1 - (b.x0 + b.w)) * sw, (vh - sh) / 2 + b.y0 * sh, b.w * sw, b.h * sh, 0, 0, lo.width, lo.height); }
     lx.restore();
+    { const q = (now - revealT) / 1400; if (q >= 0 && q < 1) { const im = lx.getImageData(0, 0, lo.width, lo.height), d = im.data; for (let i = 0, j = 0; i < d.length; i += 4, j++) { if (revealNoise[j] > q) { d[i] = d[i + 1] = d[i + 2] = 238; } else if (revealNoise[j] > q - .06) { d[i] = 255; d[i + 1] = 255; d[i + 2] = 255; } } lx.putImageData(im, 0, 0); } }
     if (lastL && mb) { for (let i = 0; i < N; i++) { uv[i * 2] = (lastL[i].x - mb.x0) / mb.w; uv[i * 2 + 1] = 1 - (lastL[i].y - mb.y0) / mb.h; } maskGeo.attributes.uv.needsUpdate = true; }
     // auto-exposure: aim the face area at mid-grey
     if ((++expN & 7) === 0) { const d = lx.getImageData(lo.width * .2, lo.height * .2, lo.width * .6, lo.height * .6).data; let sum = 0; for (let i = 0; i < d.length; i += 16) sum += d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; const avg = sum / (d.length / 16);
@@ -318,23 +338,41 @@ function frame(now) {
   masks.forEach((m, i) => { wander(m, now); m.t = Math.min(1, m.t + dt / .5); const k = m.t * m.t * (3 - 2 * m.t);
     const q = cellPos(m.fx + (m.x - m.fx) * k, m.fz + (m.z - m.fz) * k); m.g.position.set(q.x, 1.25 + Math.sin(now / 600 + i * 2) * .08, q.z);
     m.g.lookAt(cam.position.x, m.g.position.y, cam.position.z); if (!m.still) m.g.rotateY(Math.sin(now / 2600 + i * 2) > .4 ? Math.PI : 0); m.g.scale.setScalar(.55);
+    const hasFace = !!lastL && now - seenAt < 1500 && mode !== 'orb';
+    m.g.userData.face.forEach(x => x.visible = hasFace); m.g.userData.faceMesh.material = mode === 'hidden' ? hiddenMat : maskMat; m.g.userData.face[1].visible = hasFace; m.g.userData.face[2].visible = hasFace && mode === 'face';
+    const showOrb = mode === 'orb' || !hasFace, pulse = 1 + .12 * Math.sin(now / 300 + i) + (typingPulse > now ? .35 : 0);
+    m.g.userData.orb.forEach((o, k) => { o.visible = showOrb; o.scale.setScalar((k ? .35 : 1.2) * pulse * (1 + (k ? .25 * Math.random() : 0))); });
+    m.g.userData.type.position.y = hasFace ? 1.15 : .85;
+    m.g.userData.said.forEach(sp => sp.visible = false);
+    saidLines.forEach((ln, k) => { const age = (now - ln.t0) / 1000; if (age > 4) return; const sp = m.g.userData.said[ln.slot]; sp.material.map = lineTexs[ln.slot]; sp.visible = true; sp.material.opacity = Math.max(0, 1 - age / 4); sp.position.set(0, (hasFace ? 1.15 : .85) + .35 + age * .45, 0); sp.scale.set(2.4, .6, 1); });
     const fl = .9 + .1 * Math.sin(now / 110 + i * 3) + mouthLevel * .5;
-    const L2 = m.g.userData.light; if (L2) { const target = m.g.visible ? 3.2 * fl : 0; L2.intensity += (target - L2.intensity) * .3; }
-    const hh = m.g.userData.halo; if (hh) hh.scale.setScalar(1.3 * (.92 + .08 * fl + mouthLevel * .2));
+    const L2 = m.g.userData.light; if (L2) { const target = hasFace ? 3.2 * fl : 1.6 * pulse; L2.intensity += (target - L2.intensity) * .3; }
+    const hh = m.g.userData.halo; if (hh) { hh.visible = hasFace; hh.scale.setScalar(1.3 * (.92 + .08 * fl + mouthLevel * .2)); }
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
   document.getElementById('sNear').textContent = near;
+  drawText(tcx, liveText, Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, 1); typeTex.needsUpdate = true;
+  if (mode === 'orb') { fx.fillStyle = '#000'; fx.fillRect(0, 0, 48, 48); const g2 = fx.createRadialGradient(24, 24, 0, 24, 24, 18 * pulseHud(now)); g2.addColorStop(0, '#fff'); g2.addColorStop(.4, '#5cff7a'); g2.addColorStop(1, 'rgba(0,0,0,0)'); fx.fillStyle = g2; fx.fillRect(0, 0, 48, 48); }
   R.render(scene, cam);
   ft = ft * .95 + dt * .05; if (++fc % 90 === 0) { const npr = ft > 1 / 40 ? Math.max(.5, pr - .15) : ft < 1 / 57 ? Math.min(Math.min(1.5, devicePixelRatio), pr + .1) : pr; if (Math.abs(npr - pr) > .01) { pr = npr; R.setPixelRatio(pr); resize(); } }
   requestAnimationFrame(frame);
 }
 
+let typingPulse = 0; const sayIn = document.getElementById('say');
+const pulseHud = now => .8 + .2 * Math.sin(now / 300) + (typingPulse > now ? .3 : 0);
+sayIn.addEventListener('input', () => { liveText = sayIn.value; typingPulse = performance.now() + 150; });
+document.getElementById('sayF').addEventListener('submit', e => { e.preventDefault(); sendLine(sayIn.value); sayIn.value = ''; liveText = ''; typingPulse = performance.now() + 400; });
+sayIn.addEventListener('keydown', e => e.stopPropagation());
+let camOn = false;
+async function ensureCamera() { if (camOn) return true; try { vid.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false }); await vid.play(); camOn = true; startTracking(); startHands(); return true; }
+  catch (e) { document.getElementById('note').textContent = 'camera unavailable (' + e.name + '): staying an orb'; return false; } }
+const MODES = ['orb', 'hidden', 'face'], LABEL = { orb: 'Orb ▸', hidden: 'Hidden ▸', face: 'Face ▸' };
+document.getElementById('modeBtn').addEventListener('click', async () => { const next = MODES[(MODES.indexOf(mode) + 1) % 3];
+  if (next !== 'orb' && !(await ensureCamera())) return;
+  if (next === 'face' && mode === 'hidden') revealT = performance.now();
+  mode = next; document.getElementById('modeBtn').textContent = LABEL[mode]; });
 document.getElementById('go').addEventListener('click', async () => {
-  const err = document.getElementById('err');
-  try { vid.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false }); await vid.play(); }
-  catch (e) { document.getElementById('msg').style.display = 'none'; document.getElementById('note').textContent = 'no camera (' + e.name + '), walking without a face. Allow the camera and reload to get your mask.'; requestAnimationFrame(frame); return; }
-  document.getElementById('msg').style.display = 'none'; requestAnimationFrame(frame);
-  startTracking(); startHands();
-});
+  document.getElementById('msg').style.display = 'none'; requestAnimationFrame(frame); document.getElementById('note').textContent = 'you are an orb. type below, or press Orb ▸ to show more'; });
+
 </script>
 </body>
 </html>
