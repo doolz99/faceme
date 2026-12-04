@@ -184,16 +184,21 @@ let trk = null, busy = false;
 function gotFace(L, now) { seenAt = now; const Sm = lastL ? L.map((q, i) => ({ x: lastL[i].x + (q.x - lastL[i].x) * .6, y: lastL[i].y + (q.y - lastL[i].y) * .6, z: lastL[i].z + (q.z - lastL[i].z) * .6 })) : L; updateMask(Sm); lastL = Sm; masks.forEach(m => m.g.visible = true); }
 const mv = document.createElement('canvas'); mv.width = 16; mv.height = 12; const mvx = mv.getContext('2d', { willReadFrequently: true }); let mvPrev = null;
 function moved() { mvx.drawImage(det, 0, 0, 16, 12); const d = mvx.getImageData(0, 0, 16, 12).data; let diff = 0; if (mvPrev) for (let i = 0; i < d.length; i += 4) diff += Math.abs(d[i + 1] - mvPrev[i + 1]); mvPrev = d; return !mvPrev || diff > 16 * 12 * 3; }
+const note = t => { document.getElementById('note').textContent = t; };
+let misses = 0;
+async function mainThreadTracking(why) { if (trk) { trk.terminate(); trk = null; } busy = false;
+  try { const v = await import(new URL(VENDOR + 'vision_bundle.mjs', location.href).href); const fs = await v.FilesetResolver.forVisionTasks(new URL(VENDOR + 'wasm', location.href).href);
+    const o = d => ({ baseOptions: { modelAssetPath: LM_URL, delegate: d }, runningMode: 'VIDEO', numFaces: 1 });
+    lm = await v.FaceLandmarker.createFromOptions(fs, o('GPU')).catch(() => v.FaceLandmarker.createFromOptions(fs, o('CPU'))); note('face tracking: on (main thread' + (why ? ', ' + why : '') + ')'); }
+  catch (e2) { note('face tracking failed to load: ' + e2.message); } }
 async function startTracking() {
+  note('loading face tracking…');
   try { trk = new Worker(new URL('track.worker.js', location.href), { type: 'module' });
-    const ok = await new Promise(res => { trk.onmessage = e => { if (e.data.type === 'ready') res(true); else if (e.data.type === 'error') res(false); }; trk.onerror = () => res(false); trk.postMessage({ type: 'init' }); setTimeout(() => res(false), 20000); });
+    const ok = await new Promise(res => { trk.onmessage = e => { if (e.data.type === 'ready') res(true); else if (e.data.type === 'error') res(false); }; trk.onerror = () => res(false); trk.postMessage({ type: 'init' }); setTimeout(() => res(false), 12000); });
     if (!ok) throw new Error('worker init failed');
-    trk.onmessage = e => { busy = false; const P = e.data.pts; if (!P) return; const L = []; for (let i = 0; i < P.length; i += 3) L.push({ x: P[i], y: P[i + 1], z: P[i + 2] }); gotFace(L, performance.now()); };
-  } catch (e) { if (trk) trk.terminate(); trk = null; // fall back to tracking on the main thread
-    try { const v = await import(new URL(VENDOR + 'vision_bundle.mjs', location.href).href); const fs = await v.FilesetResolver.forVisionTasks(new URL(VENDOR + 'wasm', location.href).href);
-      const o = d => ({ baseOptions: { modelAssetPath: LM_URL, delegate: d }, runningMode: 'VIDEO', numFaces: 1 });
-      lm = await v.FaceLandmarker.createFromOptions(fs, o('GPU')).catch(() => v.FaceLandmarker.createFromOptions(fs, o('CPU'))); }
-    catch (e2) { document.getElementById('note').textContent = 'face tracking failed to load: ' + e2.message; } }
+    note('face tracking: on (background)');
+    trk.onmessage = e => { busy = false; const P = e.data.pts; if (!P) { if (++misses > 45) mainThreadTracking(e.data.err ? 'worker error' : 'worker found no face'); return; } misses = 0; const L = []; for (let i = 0; i < P.length; i += 3) L.push({ x: P[i], y: P[i + 1], z: P[i + 2] }); gotFace(L, performance.now()); };
+  } catch (e) { mainThreadTracking('no worker'); }
 }
 // ---------- loop ----------
 function resize() { const w = innerWidth, h = innerHeight - 116 - 26; R.setSize(w, h, false); cvs.style.height = h + 'px'; cvs.style.top = '26px'; cam.aspect = w / h; cam.updateProjectionMatrix(); }
@@ -218,6 +223,7 @@ function frame(now) {
     { const b = hb || { cx: .5, cy: .5, w: 1, h: 1 }; // b is in the mirrored, cropped (det) frame -> map back to video pixels
       const sx0 = (vw - sw) / 2 + (1 - (b.cx + b.w / 2)) * sw, sy0 = (vh - sh) / 2 + (b.cy - b.h / 2) * sh;
       fx.save(); fx.imageSmoothingEnabled = true; fx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)}) contrast(1.1)`; fx.translate(48, 0); fx.scale(-1, 1); fx.drawImage(vid, sx0, sy0, b.w * sw, b.h * sh, 0, 0, 48, 48); fx.restore(); }
+    if (busy && now - lmTs > 1500) { busy = false; if ((misses += 8) > 45) mainThreadTracking('worker stalled'); }
     if ((trk || lm) && !busy && now - lmTs > 66 && (moved() || now - lmTs > 400)) { lmTs = now;
       if (trk) { busy = true; createImageBitmap(det).then(bm => trk.postMessage({ type: 'frame', bitmap: bm, ts: now }, [bm])).catch(() => { busy = false; }); }
       else try { const r = lm.detectForVideo(det, now); const L = r.faceLandmarks && r.faceLandmarks[0]; if (L) gotFace(L, now); } catch (e) {} }

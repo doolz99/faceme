@@ -10,7 +10,7 @@ self.onmessage = async (e) => {
       const v = await import(VENDOR + 'vision_bundle.mjs');
       const fs = await v.FilesetResolver.forVisionTasks(VENDOR + 'wasm');
       const o = d => ({ baseOptions: { modelAssetPath: LM_URL, delegate: d }, runningMode: 'VIDEO', numFaces: 1 });
-      lm = await v.FaceLandmarker.createFromOptions(fs, o('GPU')).catch(() => v.FaceLandmarker.createFromOptions(fs, o('CPU')));
+      lm = await v.FaceLandmarker.createFromOptions(fs, o('CPU'));
       self.postMessage({ type: 'ready' });
     } catch (err) { self.postMessage({ type: 'error', message: String(err && err.message || err) }); }
     return;
@@ -23,7 +23,7 @@ self.onmessage = async (e) => {
         const r = lm.detectForVideo(m.bitmap, ts), L = r && r.faceLandmarks && r.faceLandmarks[0];
         if (L) { pts = new Float32Array(L.length * 3); for (let i = 0; i < L.length; i++) { pts[i * 3] = L[i].x; pts[i * 3 + 1] = L[i].y; pts[i * 3 + 2] = L[i].z; } }
       }
-    } catch (err) { /* skip this frame */ }
+    } catch (err) { if (m.bitmap && m.bitmap.close) m.bitmap.close(); self.postMessage({ type: 'pts', pts: null, err: String(err && err.message || err) }); return; }
     if (m.bitmap && m.bitmap.close) m.bitmap.close();
     self.postMessage({ type: 'pts', pts }, pts ? [pts.buffer] : []);
   }
