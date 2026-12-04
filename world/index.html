@@ -160,14 +160,21 @@ function posePlain(pm, L, aw) { // head turn from eye corners + forehead/chin, i
   _by.set(-(L[10].x - L[152].x), -(L[10].y - L[152].y) / aw, -(L[10].z - L[152].z)).normalize();
   _bz.crossVectors(_bx, _by).normalize(); _by.crossVectors(_bz, _bx).normalize(); _bm.makeBasis(_bx, _by, _bz); pm.quaternion.setFromRotationMatrix(_bm); }
 // expression from landmarks, relative to each person's own slowly-learned resting face
-function exprOf(L, aw, S, lvl) { const d = (a, b) => Math.hypot(L[a].x - L[b].x, (L[a].y - L[b].y) / aw), fh = d(10, 152) || .3;
+function exprOf(L, aw, S, A) { const d = (a, b) => Math.hypot(L[a].x - L[b].x, (L[a].y - L[b].y) / aw), fh = d(10, 152) || .3;
   const raw = { eo: (d(159, 145) + d(386, 374)) / 2 / fh, br: (d(105, 159) + d(334, 386)) / 2 / fh, mo: d(13, 14) / fh, mw: d(61, 291) / fh, sm: ((L[13].y + L[14].y) / 2 - (L[61].y + L[291].y) / 2) / aw / fh };
   if (!S.f) { S.f = { ...raw }; S.b = { ...raw }; } for (const k in raw) S.f[k] += (raw[k] - S.f[k]) * .45; const f = S.f, b = S.b;
   if (f.mo < .05) for (const k in raw) b[k] += (f[k] - b[k]) * .004; // learn the resting face only when the mouth is shut
-  const smile = f.sm - b.sm > .022 || f.mw > b.mw * 1.1, frown = f.sm - b.sm < -.018, openL = Math.max(0, Math.min(1, (f.mo - .03) * 7)), open = Math.max(openL, lvl);
+  const smile = f.sm - b.sm > .022 || f.mw > b.mw * 1.1, frown = f.sm - b.sm < -.018, openL = Math.max(0, Math.min(1, (f.mo - .03) * 7)), lvl = A ? A.lvl : 0, open = Math.max(openL, lvl);
   const eyes = f.eo < b.eo * .55 ? 'closed' : smile && f.sm - b.sm > .04 ? 'happy' : f.br < b.br * .86 ? 'angry' : (f.eo > b.eo * 1.28 || f.br > b.br * 1.16) ? 'wide' : 'open';
-  const mouth = open > .15 ? (openL > .3 && f.mw < b.mw * .93 ? 'o' : smile ? 'grin' : 'open') : smile ? 'smile' : frown ? 'frown' : 'flat';
-  return { eyes, mouth, open: Math.round(Math.min(1, open) * 4) / 4 }; }
+  const now = performance.now(), voiced = lvl > .12; if (voiced) S.vAt = now; let v;
+  if (!voiced) v = openL > .3 ? (openL > .6 ? 'AI' : 'O') : now - (S.vAt || 0) < 160 ? 'MBP' : smile ? 'smile' : frown ? 'frown' : 'flat';
+  else if (A.sib > .4) v = f.mw < b.mw * .97 && openL < .15 ? 'FV' : 'S';
+  else { const wide = f.mw > b.mw * 1.06, narrow = f.mw < b.mw * .93, r = A.f2 / (A.f1 + A.f2 + 1e-6), o = Math.max(openL, lvl * .8);
+    if (narrow || (r < .38 && !wide)) v = o > .35 ? 'O' : 'U';
+    else if (wide || r > .62) v = o > .45 ? (smile ? 'grin' : 'AI') : 'E';
+    else v = o > .5 ? (smile ? 'grin' : 'AI') : o > .22 ? 'L' : 'S'; }
+  if (v !== S.v && now - (S.vt || 0) < 70) v = S.v; else if (v !== S.v) { S.v = v; S.vt = now; }
+  return { eyes, mouth: v, open: Math.round(Math.min(1, open) * 4) / 4 }; }
 const EYE = [[39, 75], [89, 75]], MOUTH = [64, 122];
 function drawFeatures(x, style, ex, now) { const W = 128, H = 168; x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
   let k = 1; if (style === 'pixel') { k = .25; x.save(); x.scale(k, k); }
@@ -186,15 +193,26 @@ function drawFeatures(x, style, ex, now) { const W = 128, H = 168; x.setTransfor
     if (solid) { line(pts, 0, true, ink); return; }
     line(pts, thin, true, '#fff'); const pr = e === 'wide' ? 3 : 4.5; line(ell(cx, cy + (e === 'angry' ? 1 : 0), pr, pr, 10), 0, true, ink);
     if (e === 'angry') line([[cx - 14 * sg, cy - 15], [cx + 12 * sg, cy - 8]], thin + 1); if (e === 'wide') line(arc(cx, cy - 15, 12, -4), thin); });
-  const [mx0, my0] = MOUTH, m = ex.mouth, red = style === 'cartoon' || style === 'scribble' ? '#5a1414' : ink;
-  if (m === 'flat') line(arc(mx0, my0, 15, 0, 4), solid ? 4 : thin);
-  else if (m === 'smile') line(arc(mx0, my0 - 3, 17, 8), solid ? 4.5 : thin);
-  else if (m === 'frown') line(arc(mx0, my0 + 4, 15, -7), solid ? 4.5 : thin);
-  else { const h = 4 + op * 16; let pts;
-    if (m === 'o') pts = ell(mx0, my0 + 2, 7 + op * 2, h * .7 + 3);
-    else if (m === 'grin') pts = [...arc(mx0, my0 - 3, 18, 2, 8), ...arc(mx0, my0 - 3, 18, h + 4, 12).reverse()];
-    else pts = ell(mx0, my0 + 1, 13 + (style === 'anime' ? -5 : 0), h * .55 + 1.5);
-    line(pts, solid ? 0 : thin, true, red); if (!solid && style !== 'dots' && op > .4) { x.save(); x.clip(); line(ell(mx0, my0 + h * .45 + 4, 8, 5), 0, true, '#b44'); x.restore(); } }
+  // mouth: rest / smile / frown, plus cartoon-style sound shapes (visemes)
+  const [X0, Y0] = MOUTH, m = ex.mouth, sz = .8 + .4 * op, lw = solid ? 4.5 : thin, inside = style === 'cartoon' || style === 'scribble' ? '#5a1414' : ink;
+  const teeth = '#fff', tongue = solid ? '#6a6a6a' : '#c55', Q = 1.35;
+  const rarc = (rx, bend, p = 2.6, n = 14) => Array.from({ length: n + 1 }, (_, i) => { const u = i / n * 2 - 1; return [X0 + u * rx * Q, Y0 + bend * Q * (1 - Math.abs(u) ** p)]; });
+  const shape = (top, bot, rx, p) => [...rarc(rx, top, p), ...rarc(rx, bot, p).reverse()];
+  const fillShape = (pts, extra) => { line(pts, 0, true, inside); if (extra) { x.save(); line(pts, 0, true); x.clip(); extra(); x.restore(); } if (!solid) line(pts, thin, true); };
+  const band = (y, h) => { x.fillStyle = teeth; x.fillRect(X0 - 40, Y0 + y * Q, 80, h * Q); };
+  const tng = (y, rx, ry) => line(Array.from({ length: 14 }, (_, i) => [X0 + Math.cos(i / 14 * 6.283) * rx * Q, Y0 + y * Q + Math.sin(i / 14 * 6.283) * ry * Q]), 0, true, tongue);
+  if (m === 'flat') line(arc(X0, Y0, 15, 0, 4), lw);
+  else if (m === 'smile') line(arc(X0, Y0 - 3, 17, 8), lw);
+  else if (m === 'frown') line(arc(X0, Y0 + 4, 15, -7), lw);
+  else if (m === 'MBP') { line(shape(-2, 2.5, 12, 2), 0, true, ink); }                                                                 // lips pressed (m, b, p)
+  else if (m === 'AI') fillShape(shape(-4 * sz, 12 * sz + 3, 13), () => { band(-4 * sz - 1, 3.2); tng(12 * sz + 3, 8, 5); });          // ah / ai: wide open
+  else if (m === 'grin') fillShape(shape(-1, 11 * sz + 4, 16, 4), () => { band(-2, 4); tng(11 * sz + 4, 8, 4); });                     // laughing open smile
+  else if (m === 'E') fillShape(shape(-3.5, 4 + 2 * sz, 16, 4), () => { band(-4, 3); band(2 + 2 * sz, 3); });                          // ee: wide, teeth showing
+  else if (m === 'O') fillShape(ell(X0, Y0 + 1, 8 * Q, (6 + 2.5 * sz) * Q, 20));                                                                 // oh: round
+  else if (m === 'U') { fillShape(ell(X0, Y0 + 1, 4.5 * Q, 5 * Q, 16)); if (!solid) line(ell(X0, Y0 + 1, 7.5 * Q, 7.5 * Q, 16), thin - 1); }                          // oo / w: puckered
+  else if (m === 'FV') fillShape(shape(-3, 2.5, 13, 3), () => band(-3.5, 3.6));                                                          // f / v: teeth on lip
+  else if (m === 'L') fillShape(shape(-4, 8 * sz + 2, 12, 3), () => tng(-1, 5, 5));                                                     // l / th: tongue up
+  else fillShape(shape(-3, 3.5, 15, 5), () => { band(-3, 2.6); band(.6, 2.6); });                                                        // s / t / k etc: clenched teeth
   if (style === 'pixel') { x.restore(); const im = x.getImageData(0, 0, W * k, H * k); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); const tmp = paintFace.tmp || (paintFace.tmp = document.createElement('canvas')); tmp.width = W * k; tmp.height = H * k;
     const tx = tmp.getContext('2d'); tx.putImageData(im, 0, 0); const id = tx.getImageData(0, 0, tmp.width, tmp.height); for (let i = 0; i < id.data.length; i += 4) { const v = id.data[i] < 170 ? 17 : 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; } tx.putImageData(id, 0, 0);
     x.imageSmoothingEnabled = false; x.drawImage(tmp, 0, 0, W, H); x.imageSmoothingEnabled = true; } }
@@ -203,7 +221,11 @@ function paintFace(pm, style, ex, now) { const u = pm.userData, key = style + ex
 // mic loudness 0..1 from an analyser
 const levelBuf = new Float32Array(512);
 function levelOf(an) { an.getFloatTimeDomainData(levelBuf); let s = 0; for (let i = 0; i < levelBuf.length; i++) s += levelBuf[i] * levelBuf[i]; return Math.min(1, Math.max(0, (Math.sqrt(s / levelBuf.length) - .012) * 9)); }
-let micAn = null, micLevel = 0;
+let micAn = null, micLevel = 0; const myA = { lvl: 0, sib: 0, f1: 0, f2: 0 };
+const freqBuf = new Uint8Array(512);
+function audioFeat(an, A) { const l = levelOf(an); A.lvl += (l - A.lvl) * .35; an.getByteFrequencyData(freqBuf); const hz = actx.sampleRate / an.fftSize, sum = [0, 0, 0], cnt = [0, 0, 0];
+  for (let i = 1; i < freqBuf.length; i++) { const f = i * hz, k = f >= 300 && f < 900 ? 0 : f >= 900 && f < 2500 ? 1 : f >= 4000 && f < 11000 ? 2 : -1; if (k < 0) continue; const q = freqBuf[i] / 255; sum[k] += q * q; cnt[k]++; }
+  const [a1, a2, ah] = sum.map((v, k) => v / Math.max(1, cnt[k])), tot = a1 + a2 + ah + 1e-6; A.f1 += (a1 / tot - A.f1) * .5; A.f2 += (a2 / tot - A.f2) * .5; A.sib += (ah / tot - A.sib) * .5; return A; }
 // the back: flat green glow with a subtle digital shimmer (animated each frame)
 const backC = document.createElement('canvas'); backC.width = 32; backC.height = 32; const bcx = backC.getContext('2d');
 const woodTex = new T.CanvasTexture(backC); woodTex.magFilter = T.NearestFilter; woodTex.minFilter = T.NearestFilter; woodTex.colorSpace = T.SRGBColorSpace;
@@ -433,7 +455,7 @@ function netTick(now, force) { if (!room) return;
 function attachVoice(P, stream) { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
   const el = new Audio(); el.srcObject = stream; el.muted = true; el.play().catch(() => {}); // keeps the stream flowing in Chrome
   const src = actx.createMediaStreamSource(stream), gain = actx.createGain(), pan = actx.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'linear'; pan.refDistance = 1; pan.maxDistance = 100; pan.rolloffFactor = 0;
-  src.connect(gain).connect(pan).connect(actx.destination); gain.gain.value = 0; const an = actx.createAnalyser(); an.fftSize = 512; src.connect(an); P.audio = { el, src, gain, pan, an }; P.level = 0; }
+  src.connect(gain).connect(pan).connect(actx.destination); gain.gain.value = 0; const an = actx.createAnalyser(); an.fftSize = 1024; src.connect(an); P.audio = { el, src, gain, pan, an }; P.level = 0; }
 const PS_SRC = `class PS extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'ratio',defaultValue:1,minValue:.3,maxValue:3}]}
 constructor(){super();this.N=8192;this.b=new Float32Array(this.N);this.w=0;this.L=1536;this.p=0}
 process(I,O,P){const i=I[0]&&I[0][0],o=O[0][0];if(!i){o.fill(0);return true}const N=this.N,L=this.L,b=this.b,rp=P.ratio;
@@ -455,7 +477,7 @@ async function buildVoiceChain(raw) { const ac = actx, src = ac.createMediaStrea
 document.getElementById('voiceBtn').addEventListener('click', () => { voiceMasked = !voiceMasked; const b = document.getElementById('voiceBtn'); b.textContent = 'Voice: ' + (voiceMasked ? 'Masked' : 'Real'); b.classList.toggle('on', voiceMasked);
   if (dryG) { const t = actx.currentTime; dryG.gain.setTargetAtTime(voiceMasked ? 0 : 1, t, .02); wetG.gain.setTargetAtTime(voiceMasked ? 1 : 0, t, .02); } });
 async function startMic() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
-  try { const raw = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); micAn = actx.createAnalyser(); micAn.fftSize = 512; actx.createMediaStreamSource(raw).connect(micAn); micStream = await buildVoiceChain(raw); if (room) room.addStream(micStream); }
+  try { const raw = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); micAn = actx.createAnalyser(); micAn.fftSize = 1024; actx.createMediaStreamSource(raw).connect(micAn); micStream = await buildVoiceChain(raw); if (room) room.addStream(micStream); }
   catch (e) { document.getElementById('note').textContent = 'mic blocked: others can\'t hear you (allow the mic and reload)'; } }
 function updatePlayers(now, dt) { let near = 0;
   if (actx) { const L = actx.listener, fwd = [Math.sin(-cam.rotation.y) * -1, 0, -Math.cos(cam.rotation.y)]; if (L.positionX) { L.positionX.value = cam.position.x; L.positionY.value = cam.position.y; L.positionZ.value = cam.position.z; L.forwardX.value = -Math.sin(cam.rotation.y); L.forwardY.value = 0; L.forwardZ.value = -Math.cos(cam.rotation.y); L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; } }
@@ -463,9 +485,9 @@ function updatePlayers(now, dt) { let near = 0;
     const q = cellPos(P.cx, P.cz); P.g.position.set(q.x, 1.25 + Math.sin(now / 600) * .06, q.z);
     const f = D[P.st.dir || 0]; P.g.lookAt(q.x + f[0], P.g.position.y, q.z + f[1]);
     const hasFace = P.st.mode !== 'orb' && P.L && now - P.faceAt < 1500, hid = P.st.mode === 'hidden';
-    if (P.audio) P.level += (levelOf(P.audio.an) - P.level) * .35; const lv = P.level || 0;
+    if (P.audio) audioFeat(P.audio.an, P.A || (P.A = { lvl: 0, sib: 0, f1: 0, f2: 0 }));
     P.face.visible = hasFace && !hid; P.back.visible = hasFace && !hid; P.hid.visible = hasFace && hid; P.halo.visible = hasFace && !hid;
-    if (hasFace && hid) { posePlain(P.hid, P.L, P.aw || 4 / 3); P.ex = exprOf(P.L, P.aw || 4 / 3, P.exS || (P.exS = {}), lv); paintFace(P.hid, FACE_STYLES.includes(P.st.fs) ? P.st.fs : 'holes', P.ex, now); }
+    if (hasFace && hid) { posePlain(P.hid, P.L, P.aw || 4 / 3); P.ex = exprOf(P.L, P.aw || 4 / 3, P.exS || (P.exS = {}), P.A); paintFace(P.hid, FACE_STYLES.includes(P.st.fs) ? P.st.fs : 'holes', P.ex, now); }
     const showOrb = !hasFace, pulse = 1 + .12 * Math.sin(now / 300);
     P.orb.visible = P.core.visible = showOrb; P.orb.scale.setScalar(1.2 * pulse); P.core.scale.setScalar(.35 * pulse * (1 + .25 * Math.random()));
     P.light.intensity = hasFace && !hid ? 3 : hid ? 0 : 1.5 * pulse;
@@ -558,8 +580,8 @@ function frame(now) {
     const L2 = m.g.userData.light; if (L2) { const target = hasFace ? (mode === 'hidden' ? 0 : 3.2 * fl) : 1.6 * pulse; L2.intensity += (target - L2.intensity) * .3; }
     const hh = m.g.userData.halo; if (hh) { hh.visible = hasFace && mode !== 'hidden'; hh.scale.setScalar(1.3 * (.92 + .08 * fl + mouthLevel * .1)); }
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
-  if (micAn) micLevel += (levelOf(micAn) - micLevel) * .35;
-  if (lastL && mode === 'hidden') myEx = exprOf(lastL, FA, myExS, micLevel);
+  if (micAn) { audioFeat(micAn, myA); micLevel = myA.lvl; }
+  if (lastL && mode === 'hidden') myEx = exprOf(lastL, FA, myExS, micAn ? myA : null);
   { const mr = mirrors.find(q => Math.abs(q.x - to.x) + Math.abs(q.z - to.z) <= 1); if (mr && mr.style !== myStyle) { myStyle = mr.style; document.getElementById('note').textContent = 'wearing ' + myStyle.toUpperCase() + (mode === 'hidden' ? '' : ' (switch to Hidden to see it)'); } }
   near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = players.size + 1;
   document.getElementById('sNear').textContent = near;
