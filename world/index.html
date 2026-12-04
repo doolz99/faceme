@@ -174,14 +174,23 @@ function updateMask(L) {
 const HAND_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 let faceXf = null, handLm = null, handTs = 0, handSeen = 0, handStyle = 'glove', hands = [];
 const hcv = document.createElement('canvas'); hcv.width = 256; hcv.height = 192; const hcx = hcv.getContext('2d');
-const handTex = new T.CanvasTexture(hcv); handTex.colorSpace = T.SRGBColorSpace;
+const hOut = document.createElement('canvas'); hOut.width = 256; hOut.height = 192; const hox = hOut.getContext('2d');
+const hMask = document.createElement('canvas'); hMask.width = 256; hMask.height = 192; const hmx = hMask.getContext('2d');
+const handTex = new T.CanvasTexture(hOut); handTex.colorSpace = T.SRGBColorSpace;
+function featherHands(list) { const Wd = 256, Hd = 192; hmx.clearRect(0, 0, Wd, Hd); hmx.fillStyle = hmx.strokeStyle = '#fff'; hmx.lineCap = hmx.lineJoin = 'round';
+  list.forEach(H => { const px = i => [H[i].x * Wd, H[i].y * Hd], palm = Math.hypot((H[0].x - H[9].x) * Wd, (H[0].y - H[9].y) * Hd);
+    hmx.lineWidth = palm * .3; BONES.forEach(([i, j]) => { hmx.beginPath(); hmx.moveTo(...px(i)); hmx.lineTo(...px(j)); hmx.stroke(); });
+    hmx.beginPath(); PALM.forEach((i, k) => k ? hmx.lineTo(...px(i)) : hmx.moveTo(...px(i))); hmx.closePath(); hmx.fill(); hmx.lineWidth = palm * .35; hmx.stroke();
+    const w0 = px(0), m9 = px(9); hmx.lineWidth = palm * .55; hmx.beginPath(); hmx.moveTo(...w0); hmx.lineTo(w0[0] + (w0[0] - m9[0]) * .35, w0[1] + (w0[1] - m9[1]) * .35); hmx.stroke(); });
+  hox.clearRect(0, 0, Wd, Hd); hox.globalCompositeOperation = 'source-over'; hox.drawImage(hcv, 0, 0);
+  hox.globalCompositeOperation = 'destination-in'; hox.filter = 'blur(3px)'; hox.drawImage(hMask, 0, 0); hox.filter = 'none'; hox.globalCompositeOperation = 'source-over'; handTex.needsUpdate = true; }
 const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [5, 6], [6, 7], [7, 8], [9, 10], [10, 11], [11, 12], [13, 14], [14, 15], [15, 16], [17, 18], [18, 19], [19, 20]];
 const PALM = [0, 1, 5, 9, 13, 17];
 const gloveMat = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x8a8a86, roughness: .55, flatShading: true, side: T.DoubleSide });
-const realMat = new T.MeshBasicMaterial({ map: handTex, side: T.DoubleSide, fog: false });
+const realMat = new T.MeshBasicMaterial({ map: handTex, side: T.DoubleSide, fog: false, transparent: true, depthWrite: false });
 function makeHandGeos() { // per hand: a glove (boxes per bone + palm slab) and a real (strips + palm) geometry
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array((BONES.length * 36 + 6 * 6 + 6 * 6) * 3), 3));
-  const r = new T.BufferGeometry(); r.setAttribute('position', new T.BufferAttribute(new Float32Array((BONES.length * 6 + 4 * 3) * 3), 3)); r.setAttribute('uv', new T.BufferAttribute(new Float32Array((BONES.length * 6 + 4 * 3) * 2), 2));
+  const r = new T.BufferGeometry(); r.setAttribute('position', new T.BufferAttribute(new Float32Array((BONES.length * 6 + 6 * 3 + 6) * 3), 3)); r.setAttribute('uv', new T.BufferAttribute(new Float32Array((BONES.length * 6 + 6 * 3 + 6) * 2), 2));
   return { g, r }; }
 const handGeos = [makeHandGeos(), makeHandGeos()];
 function attachHands(group) { const out = handGeos.map(h => { const mg = new T.Mesh(h.g, gloveMat), mr = new T.Mesh(h.r, realMat); mg.visible = mr.visible = false; mg.frustumCulled = mr.frustumCulled = false; group.add(mg, mr); return { mg, mr }; }); group.userData.hands = out; }
@@ -204,21 +213,26 @@ function buildHand(k, L) {
   // real: a strip of camera picture along each bone + the palm
   const ra = handGeos[k].r.attributes.position.array, ru = handGeos[k].r.attributes.uv.array; let q = 0, qu = 0;
   const pv = (x, y, z, ux, uy) => { ra[q++] = x; ra[q++] = y; ra[q++] = z; ru[qu++] = ux; ru[qu++] = 1 - uy; };
-  const img = L, hw = Math.hypot(L[0].x - L[9].x, L[0].y - L[9].y) * .16;
+  const img = L, hw = Math.hypot(L[0].x - L[9].x, L[0].y - L[9].y) * .24;
   BONES.forEach(([i, j]) => { const a = img[i], b = img[j], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1e-6, nx = -dy / l * hw, ny = dx / l * hw;
     const cs = [[a.x + nx, a.y + ny, a.z], [a.x - nx, a.y - ny, a.z], [b.x - nx, b.y - ny, b.z], [b.x + nx, b.y + ny, b.z]].map(([x, y, z]) => { const v = toLocal({ x, y, z }); return [v.x, v.y, v.z, x, y]; });
     [0, 1, 2, 0, 2, 3].forEach(t => pv(...cs[t])); });
   const pc = { x: 0, y: 0, z: 0 }; PALM.forEach(i => { pc.x += img[i].x / 6; pc.y += img[i].y / 6; pc.z += img[i].z / 6; });
-  for (let i = 0; i < 4; i++) { const a = img[PALM[i + 1]], b = img[PALM[(i + 2) % 6]] || img[0]; [pc, a, b].forEach(pp => { const v = toLocal(pp); pv(v.x, v.y, v.z, pp.x, pp.y); }); }
+  const grow = pp => ({ x: pc.x + (pp.x - pc.x) * 1.3, y: pc.y + (pp.y - pc.y) * 1.3, z: pp.z });
+  for (let i = 0; i < 6; i++) { const a = grow(img[PALM[i]]), b = grow(img[PALM[(i + 1) % 6]]); [pc, a, b].forEach(pp => { const v = toLocal(pp); pv(v.x, v.y, v.z, pp.x, pp.y); }); }
+  { const w0 = img[0], m9 = img[9], ex = w0.x + (w0.x - m9.x) * .4, ey = w0.y + (w0.y - m9.y) * .4, nx = -(w0.y - m9.y) * .35, ny = (w0.x - m9.x) * .35;
+    const cs = [[w0.x + nx, w0.y + ny], [w0.x - nx, w0.y - ny], [ex - nx, ey - ny], [ex + nx, ey + ny]].map(([x, y]) => { const v = toLocal({ x, y, z: w0.z }); return [v.x, v.y, v.z, x, y]; });
+    [0, 1, 2, 0, 2, 3].forEach(t => pv(...cs[t])); }
   handGeos[k].r.attributes.position.needsUpdate = true; handGeos[k].r.attributes.uv.needsUpdate = true; handGeos[k].r.setDrawRange(0, q / 3);
 }
 async function startHands() { try { const v = await import(new URL(VENDOR + 'vision_bundle.mjs', location.href).href); const fs = await v.FilesetResolver.forVisionTasks(new URL(VENDOR + 'wasm', location.href).href);
   const o = d => ({ baseOptions: { modelAssetPath: HAND_URL, delegate: d }, runningMode: 'VIDEO', numHands: 2 });
   handLm = await v.HandLandmarker.createFromOptions(fs, o('GPU')).catch(() => v.HandLandmarker.createFromOptions(fs, o('CPU'))); } catch (e) { console.warn('hands unavailable', e); } }
 function trackHands(now, vw, vh, sw, sh) {
-  hcx.save(); hcx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)})`; hcx.translate(hcv.width, 0); hcx.scale(-1, 1); hcx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, hcv.width, hcv.height); hcx.restore(); handTex.needsUpdate = true;
+  hcx.save(); hcx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)})`; hcx.translate(hcv.width, 0); hcx.scale(-1, 1); hcx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, hcv.width, hcv.height); hcx.restore();
   const active = now - handSeen < 600, gapMs = active ? 66 : 300;
   if (handLm && faceXf && now - handTs > gapMs) { handTs = now; try { const r = handLm.detectForVideo(hcv, now); hands = (r && r.landmarks) || []; if (hands.length) { handSeen = now; hands.slice(0, 2).forEach((L, k) => buildHand(k, L)); } } catch (e) {} }
+  if (hands.length && now - handSeen < 400) featherHands(hands.slice(0, 2));
   const show = now - handSeen < 400;
   masks.forEach(m => (m.g.userData.hands || []).forEach((h, k) => { const on = show && k < hands.length; h.mg.visible = on && handStyle === 'glove'; h.mr.visible = on && handStyle === 'real'; }));
 }
