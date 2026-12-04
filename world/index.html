@@ -76,11 +76,20 @@ const MAP = [
   '#.......#........T#',
   '#.......#........T#',
   '#.......###########',
+  '####.##############',
+  '#.............#####',
+  '#.............#####',
+  '#.............#####',
+  '#.............#####',
+  '#.............#####',
+  '#.............#####',
+  '#.............#####',
   '###################'];
 const C = 2.2, WH = 2.4;
 const isWall = (x, z) => !MAP[z] || !MAP[z][x] || MAP[z][x] === '#' || MAP[z][x] === 'T';
 const isBlock = (x, z) => MAP[z][x] === '#';
 const RANGE_X = 9; // cells with x >= this are the shooting range
+const CLUB_Z = 9; // cells with z >= this are the club
 const cellPos = (x, z) => new T.Vector3(x * C, 0, z * C);
 
 // ---------- renderer / world ----------
@@ -585,11 +594,74 @@ function drawGun(now) { const GW = 240, GH = Math.round(240 * innerHeight / inne
   gx.fillStyle = '#000'; gx.fillRect(4, sy0 + 19, 47, 16); for (let i = 0; i < 6; i++) { gx.fillStyle = i < ammo ? '#e8c050' : '#3a3e44'; gx.fillRect(7 + i * 7, sy0 + 21, 5, 12); }
   gx.textAlign = 'center'; pops = pops.filter(q => now - q.t < 900); pops.forEach(q => { const a = (now - q.t) / 900; gx.globalAlpha = 1 - a; gx.fillStyle = '#000'; gx.fillText(q.txt, q.x * GW + 1, q.y * GH - a * 14 + 1); gx.fillStyle = '#ffe14a'; gx.fillText(q.txt, q.x * GW, q.y * GH - a * 14); }); gx.globalAlpha = 1;
   if (!live && now % 4000 < 2600) { const iy = Math.round(GH * .27); gx.fillStyle = 'rgba(0,0,0,.65)'; gx.fillRect(GW / 2 - 104, iy, 208, 30); gx.fillStyle = '#fff'; gx.font = 'bold 9px Tahoma, sans-serif'; gx.fillText('hold both hands together like a gun', GW / 2, iy + 12); gx.fillText('tap pointer fingers = shoot · thumbs = reload', GW / 2, iy + 24); } }
-function updateRange(now, dt) { const was = inRange; inRange = to.x >= RANGE_X;
+function updateRange(now, dt) { const was = inRange; inRange = to.x >= RANGE_X && to.z < CLUB_Z;
   if (inRange !== was) { gunC.style.display = inRange ? 'block' : 'none'; document.getElementById('note').textContent = inRange ? 'shooting range: hands like a gun (or tap / Space, R to reload)' : 'connected to FaceMe World'; if (inRange) ensureCamera(); }
   scene.fog.far += ((inRange ? 40 : 22) - scene.fog.far) * Math.min(1, dt * 2);
   targets.forEach(t => { if (t.state === 'down' && now > t.back) { t.state = 'up'; t.paint(); } t.up += ((t.state === 'up' ? 1 : 0) - t.up) * Math.min(1, dt * 9); t.pivot.rotation.z = -(1 - t.up) * Math.PI / 2; });
   if (inRange) { gunGesture(now); drawGun(now); } }
+// ---------- the club: your beats, synced for everyone by the clock, lights + floor + dancers react live ----------
+const TRACKS = [{ src: 'music/beat1.mp3', dur: 108.356 }, { src: 'music/beat2.mp3', dur: 180.14 }], SET_LEN = TRACKS.reduce((a, t) => a + t.dur, 0);
+const club = { x0: 1, x1: 13, z0: 9, z1: 15 }, clubC = cellPos((club.x0 + club.x1) / 2, (club.z0 + club.z1) / 2);
+const inClub = (x, z) => x >= club.x0 && x <= club.x1 && z >= club.z0 && z <= club.z1;
+function nowInSet() { let t = (Date.now() / 1000) % SET_LEN; for (let i = 0; i < TRACKS.length; i++) { if (t < TRACKS[i].dur) return { i, t }; t -= TRACKS[i].dur; } return { i: 0, t: 0 }; }
+let mus = null, musAn = null, musBuf = null, musLp = null, musGain = null, musTrack = -1, musCheck = 0, beatAvg = 0, beatAt = 0, beatN = 0, bass = 0, mid = 0, high = 0, clubAmt = 0;
+function startMusic() { if (mus || !actx) return; mus = new Audio(); mus.crossOrigin = 'anonymous'; mus.preload = 'auto';
+  const srcN = actx.createMediaElementSource(mus); musLp = actx.createBiquadFilter(); musLp.type = 'lowpass'; musLp.frequency.value = 400; musGain = actx.createGain(); musGain.gain.value = 0;
+  musAn = actx.createAnalyser(); musAn.fftSize = 512; musAn.smoothingTimeConstant = .5; musBuf = new Uint8Array(musAn.frequencyBinCount);
+  srcN.connect(musAn); srcN.connect(musLp).connect(musGain).connect(actx.destination); mus.addEventListener('ended', () => syncMusic(true)); syncMusic(true); }
+function syncMusic(force) { if (!mus) return; const { i, t } = nowInSet();
+  if (i !== musTrack) { musTrack = i; mus.src = TRACKS[i].src; mus.currentTime = t; mus.play().catch(() => {}); return; }
+  if (force || Math.abs(mus.currentTime - t) > .6) mus.currentTime = t; if (mus.paused) mus.play().catch(() => {}); }
+function stopMusic() { if (!mus) return; mus.pause(); musTrack = -1; mus.removeAttribute('src'); mus.load(); }
+// disco floor: one instanced mesh, 2x2 tiles per cell, colours set per beat
+const TILE = C / 2, tiles = []; for (let z = club.z0; z <= club.z1; z++) for (let x = club.x0; x <= club.x1; x++) for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) tiles.push({ x: x * C - C / 4 + a * TILE, z: z * C - C / 4 + b * TILE, gx: x * 2 + a, gz: z * 2 + b });
+const tileMesh = new T.InstancedMesh(new T.PlaneGeometry(TILE * .92, TILE * .92), new T.MeshBasicMaterial({ fog: false }), tiles.length); tileMesh.frustumCulled = false;
+{ const M4 = new T.Matrix4(), Q = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -Math.PI / 2), one = new T.Vector3(1, 1, 1), col = new T.Color(0x111214);
+  tiles.forEach((t, i) => { M4.compose(new T.Vector3(t.x, .012, t.z), Q, one); tileMesh.setMatrixAt(i, M4); tileMesh.setColorAt(i, col); }); scene.add(tileMesh); }
+const PAL = [0xff2bd6, 0x2bd9ff, 0x5cff7a, 0xffb547, 0xff4a4a, 0x8a5cff].map(c => new T.Color(c)), _tc = new T.Color(), dark = new T.Color(0x101114);
+// back wall glow panel (the dancers read as silhouettes against it) + swinging light beams
+const glowMat = new T.MeshBasicMaterial({ color: 0x2bd9ff, fog: false }), glow = new T.Mesh(new T.PlaneGeometry((club.x1 - club.x0 + 1) * C - .2, WH - .3), glowMat);
+glow.position.set(((club.x0 + club.x1) / 2) * C, WH / 2 + .1, club.z1 * C + C / 2 - .02); glow.rotation.y = Math.PI; scene.add(glow);
+const beams = [0, 1, 2, 3].map(k => { const m = new T.Mesh(new T.ConeGeometry(.9, 7, 6, 1, true), new T.MeshBasicMaterial({ color: PAL[k], transparent: true, opacity: .16, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false }));
+  m.geometry.translate(0, -3.5, 0); m.position.set((club.x0 + 1 + k * 3.6) * C, WH + .8, (club.z0 + 3) * C); m.frustumCulled = false; scene.add(m); return m; });
+// faceless low-poly silhouettes that snap between poses on the beat
+const silMat = new T.MeshBasicMaterial({ color: 0x07070a }), limb = (r1, r2, h) => { const g = new T.CylinderGeometry(r1, r2, h, 5); g.translate(0, -h / 2, 0); return g; };
+const G = { torso: (() => { const g = new T.CylinderGeometry(.2, .14, .62, 5); g.translate(0, .31, 0); return g; })(), head: new T.IcosahedronGeometry(.15, 0), up: limb(.065, .055, .32), lo: limb(.055, .04, .3), th: limb(.09, .07, .4), sh: limb(.07, .05, .42) };
+function makeDancer() { const root = new T.Group(), hip = new T.Group(); root.add(hip); hip.position.y = .86;
+  const torso = new T.Mesh(G.torso, silMat); hip.add(torso); const head = new T.Mesh(G.head, silMat); head.position.y = .78; head.scale.set(1, 1.15, 1); torso.add(head);
+  const arm = sx => { const s = new T.Group(); s.position.set(sx * .21, .58, 0); torso.add(s); s.add(new T.Mesh(G.up, silMat)); const e = new T.Group(); e.position.y = -.32; s.add(e); e.add(new T.Mesh(G.lo, silMat)); return { s, e }; };
+  const leg = sx => { const h = new T.Group(); h.position.set(sx * .1, 0, 0); hip.add(h); h.add(new T.Mesh(G.th, silMat)); const k = new T.Group(); k.position.y = -.4; h.add(k); k.add(new T.Mesh(G.sh, silMat)); return { h, k }; };
+  const d = { root, hip, torso, head, aL: arm(-1), aR: arm(1), lL: leg(-1), lR: leg(1), cur: null, tgt: null, t: 1 }; root.traverse(o => o.frustumCulled = false); scene.add(root); return d; }
+const rnd = (a, b) => a + Math.random() * (b - a);
+function randPose(big) { const k = big ? 1.4 : 1, up = Math.random() < .45; return {
+  hipY: rnd(-.22, .04) * k, tx: rnd(-.25, .35) * k, tz: rnd(-.3, .3) * k, hx: rnd(-.4, .5), hz: rnd(-.3, .3),
+  aLs: up ? rnd(2.2, 3.1) : rnd(-.6, 1.8) * k, aLz: rnd(-.2, 1.2), aLe: rnd(-2, 0), aRs: (Math.random() < .5) === up ? rnd(2.2, 3.1) : rnd(-.6, 1.8) * k, aRz: rnd(-1.2, .2), aRe: rnd(-2, 0),
+  lLh: rnd(-.9, .3), lLz: rnd(-.05, .35), lLk: rnd(0, 1.3), lRh: rnd(-.9, .3), lRz: rnd(-.35, .05), lRk: rnd(0, 1.3), turn: rnd(-.6, .6) }; }
+function applyPose(d, p) { d.hip.position.y = .86 + p.hipY - Math.max(p.lLk, p.lRk) * .08; d.torso.rotation.set(p.tx, 0, p.tz); d.head.rotation.set(p.hx, 0, p.hz); d.root.rotation.y = d.baseRot + p.turn;
+  d.aL.s.rotation.set(-p.aLs, 0, -p.aLz); d.aL.e.rotation.x = p.aLe; d.aR.s.rotation.set(-p.aRs, 0, -p.aRz); d.aR.e.rotation.x = p.aRe;
+  d.lL.h.rotation.set(p.lLh, 0, -p.lLz); d.lL.k.rotation.x = p.lLk; d.lR.h.rotation.set(p.lRh, 0, -p.lRz); d.lR.k.rotation.x = p.lRk; }
+const lerpPose = (a, b, t) => { const o = {}; for (const k in b) o[k] = a[k] + (b[k] - a[k]) * t; return o; };
+const dancers = [[3, 13], [6, 14], [9, 13], [12, 14], [4, 11], [8, 11], [11, 11]].map(([x, z]) => { const d = makeDancer(), p = cellPos(x, z); d.root.position.set(p.x + rnd(-.4, .4), 0, p.z + rnd(-.4, .4)); d.baseRot = Math.PI + rnd(-.5, .5); d.cur = d.tgt = randPose(); applyPose(d, d.cur); return d; });
+function updateClub(now, dt) { const pIn = inClub(to.x, to.z), dist = Math.hypot(to.x - (club.x0 + club.x1) / 2, to.z - (club.z0 + club.z1) / 2);
+  if (dist < 11 && actx) startMusic(); if (mus && dist >= 13) { stopMusic(); mus = null; }
+  clubAmt += ((pIn ? 1 : 0) - clubAmt) * Math.min(1, dt * 2.5);
+  if (mus) { if (now - musCheck > 3000) { musCheck = now; syncMusic(); } const vol = pIn ? 1 : Math.max(0, .55 - dist * .045);
+    musGain.gain.setTargetAtTime(vol * .9, actx.currentTime, .15); musLp.frequency.setTargetAtTime(pIn ? 18000 : 350, actx.currentTime, .2);
+    musAn.getByteFrequencyData(musBuf); const hz = actx.sampleRate / musAn.fftSize, band = (a, b) => { let s = 0, n = 0; for (let i = Math.max(1, Math.floor(a / hz)); i <= Math.ceil(b / hz); i++) { s += musBuf[i]; n++; } return s / n / 255; };
+    bass = band(40, 150); mid = band(400, 2000); high = band(5000, 12000); beatAvg += (bass - beatAvg) * Math.min(1, dt * 3);
+    if (bass > beatAvg * 1.18 + .04 && now - beatAt > 180) { beatAt = now; beatN++;
+      const big = bass > .72, together = beatN % 8 === 0, shared = randPose(big); dancers.forEach(d => { d.cur = d.tgt; d.tgt = together ? shared : randPose(big); d.t = 0; }); } }
+  const near = dist < 12; tileMesh.visible = glow.visible = near; beams.forEach(b => b.visible = near); dancers.forEach(d => d.root.visible = near); if (!near) return;
+  // dancers snap fast to the new pose
+  dancers.forEach(d => { if (d.t < 1) { d.t = Math.min(1, d.t + dt / .07); applyPose(d, lerpPose(d.cur, d.tgt, d.t)); } });
+  // floor: a ring that rides out from the middle on each kick, highs sparkle
+  const kick = Math.max(0, 1 - (now - beatAt) / 260), ringR = (now - beatAt) / 1000 * 22, cx = (club.x0 + club.x1) + 1, cz = (club.z0 + club.z1) + 1, base = PAL[beatN % PAL.length], alt = PAL[(beatN + 3) % PAL.length];
+  tiles.forEach((t, i) => { const r = Math.hypot(t.gx - cx, t.gz - cz), ring = Math.max(0, 1 - Math.abs(r - ringR) / 1.6), chk = ((t.gx + t.gz + beatN) & 1) ? mid * .5 : 0, spark = Math.random() < high * .06 ? 1 : 0;
+    _tc.copy(dark).lerp(base, Math.min(1, ring * .95 + chk)).lerp(alt, spark); tileMesh.setColorAt(i, _tc); }); tileMesh.instanceColor.needsUpdate = true;
+  glowMat.color.copy(dark).lerp(PAL[(beatN + 1) % PAL.length], .35 + bass * .65);
+  beams.forEach((b, k) => { b.rotation.z = Math.sin(now / (700 + k * 130) + k) * .6; b.rotation.x = Math.cos(now / (900 + k * 170) + k * 2) * .45; b.material.color.copy(PAL[(beatN + k) % PAL.length]); b.material.opacity = .08 + kick * .22 + high * .1; });
+  // darken the room when you're in it, flash a little on kicks
+  if (clubAmt > .01) { _tc.set(0x08090b).lerp(base, kick * .12); scene.background.lerp(_tc, clubAmt); scene.fog.color.copy(scene.background); amb.intensity *= 1 - clubAmt * .55; } }
 // ---------- head-tilt walking (optional) ----------
 let headWalk = false, headBase = null, headCal = [], headNext = 0;
 const headBtn = document.getElementById('headBtn');
@@ -663,7 +735,7 @@ function frame(now) {
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
   if (micAn) { audioFeat(micAn, myA); micLevel = myA.lvl; }
   if (lastL && mode === 'hidden') myEx = exprOf(lastL, FA, myExS, micAn ? myA : null);
-  updateRange(now, dt); headTick(now);
+  updateRange(now, dt); updateClub(now, dt); headTick(now);
   near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = players.size + 1;
   document.getElementById('sNear').textContent = near;
   drawText(tcx, liveText, Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, 1); typeTex.needsUpdate = true;
