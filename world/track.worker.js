@@ -14,11 +14,13 @@ self.onmessage = async (e) => {
       const v = await import(VENDOR + 'vision_bundle.mjs');
       const fs = await v.FilesetResolver.forVisionTasks(VENDOR + 'wasm');
       const o = d => ({ baseOptions: { modelAssetPath: LM_URL, delegate: d }, runningMode: 'VIDEO', numFaces: 1 });
-      lm = await v.FaceLandmarker.createFromOptions(fs, o('CPU'));
-      self.postMessage({ type: 'ready' });
+      // GPU first (much lighter on phones), CPU only if the GPU can't be used from a worker
+      let del = 'GPU'; lm = await v.FaceLandmarker.createFromOptions(fs, o('GPU')).catch(() => { del = 'CPU'; return v.FaceLandmarker.createFromOptions(fs, o('CPU')); });
+      self.postMessage({ type: 'ready', del });
       // hands too, so neither tracker ever blocks the 3D world
-      v.HandLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: HAND_URL, delegate: 'CPU' }, runningMode: 'VIDEO', numHands: 2 })
-        .then(h => { hl = h; self.postMessage({ type: 'hready' }); }).catch(err => self.postMessage({ type: 'herr', message: String(err && err.message || err) }));
+      const ho = d => ({ baseOptions: { modelAssetPath: HAND_URL, delegate: d }, runningMode: 'VIDEO', numHands: 2 }); let hdel = 'GPU';
+      v.HandLandmarker.createFromOptions(fs, ho('GPU')).catch(() => { hdel = 'CPU'; return v.HandLandmarker.createFromOptions(fs, ho('CPU')); })
+        .then(h => { hl = h; self.postMessage({ type: 'hready', del: hdel }); }).catch(err => self.postMessage({ type: 'herr', message: String(err && err.message || err) }));
     } catch (err) { self.postMessage({ type: 'error', message: String(err && err.message || err) }); }
     return;
   }

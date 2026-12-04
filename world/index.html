@@ -16,7 +16,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 #mapBox{position:fixed;top:58px;right:6px;width:116px;height:116px;padding:3px;z-index:3;cursor:pointer;box-sizing:border-box}
 #mapBox.big{top:50%;left:50%;right:auto;width:min(92vw,calc(100vh - 220px));height:min(92vw,calc(100vh - 220px));transform:translate(-50%,-50%)}
 #map{width:100%;height:100%;display:block;image-rendering:pixelated;background:#1d1f22}
-#ver{position:absolute;left:6px;bottom:3px;font:10px Tahoma,'MS Sans Serif',sans-serif;color:#303030;white-space:nowrap;pointer-events:none}
+#ver{position:absolute;left:6px;bottom:2px;font:10px Tahoma,'MS Sans Serif',sans-serif;color:#303030;white-space:nowrap;cursor:pointer;padding:2px 0}
 #hud{position:fixed;left:0;right:0;bottom:0;height:116px;display:flex;align-items:center;justify-content:center;gap:14px;box-sizing:border-box}
 #hud .stat{width:84px;display:flex;flex-direction:column;align-items:center;gap:4px}
 #hud .lcd{width:78px;height:44px;background:#000;display:flex;align-items:center;justify-content:center;font-family:VT323,monospace;font-size:40px;color:#ff2020;text-shadow:0 0 6px #ff2020}
@@ -366,7 +366,7 @@ function buildHand(k, L, geos = handGeos, xf = faceXf, glovesOnly = false) {
 }
 async function startHands() { try { const v = await import(new URL(VENDOR + 'vision_bundle.mjs', location.href).href); const fs = await v.FilesetResolver.forVisionTasks(new URL(VENDOR + 'wasm', location.href).href);
   const o = d => ({ baseOptions: { modelAssetPath: HAND_URL, delegate: d }, runningMode: 'VIDEO', numHands: 2 });
-  handLm = await v.HandLandmarker.createFromOptions(fs, o('GPU')).catch(() => v.HandLandmarker.createFromOptions(fs, o('CPU'))); } catch (e) { console.warn('hands unavailable', e); } }
+  handDel = 'GPU'; handLm = await v.HandLandmarker.createFromOptions(fs, o('GPU')).catch(() => { handDel = 'CPU'; return v.HandLandmarker.createFromOptions(fs, o('CPU')); }); } catch (e) { console.warn('hands unavailable', e); } }
 let handsInWorker = false, handBusy = false;
 function gotHands(list) { handBusy = false; hands = list.map(a => { const L = []; for (let i = 0; i < a.length; i += 3) L.push({ x: a[i], y: a[i + 1], z: a[i + 2] }); return L; });
   if (hands.length) { handSeen = performance.now(); hands.slice(0, 2).forEach((L, k) => buildHand(k, L)); } }
@@ -403,7 +403,7 @@ function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const 
   if (!opts.length) return; const c = opts[Math.random() * opts.length | 0]; m.fx = m.x; m.fz = m.z; m.x = c.x; m.z = c.z; m.t = 0; m.next = now + 900 + Math.random() * 1800; }
 
 // tracking plumbing
-let trk = null, busy = false;
+let trk = null, busy = false, faceDel = '', handDel = '', trkPref = (() => { try { return localStorage.getItem('fmTrk') || 'bg'; } catch (e) { return 'bg'; } })();
 function gotFace(L, now) { seenAt = now; const Sm = lastL ? L.map((q, i) => ({ x: lastL[i].x + (q.x - lastL[i].x) * .6, y: lastL[i].y + (q.y - lastL[i].y) * .6, z: lastL[i].z + (q.z - lastL[i].z) * .6 })) : L; updateMask(Sm); lastL = Sm; }
 const mv = document.createElement('canvas'); mv.width = 16; mv.height = 12; const mvx = mv.getContext('2d', { willReadFrequently: true }); let mvPrev = null;
 function moved() { mvx.drawImage(det, 0, 0, 16, 12); const d = mvx.getImageData(0, 0, 16, 12).data; let diff = 0; if (mvPrev) for (let i = 0; i < d.length; i += 4) diff += Math.abs(d[i + 1] - mvPrev[i + 1]); mvPrev = d; return !mvPrev || diff > 16 * 12 * 3; }
@@ -412,15 +412,16 @@ let misses = 0;
 async function mainThreadTracking(why) { if (trk) { trk.terminate(); trk = null; } busy = false; handsInWorker = false; handBusy = false; if (!handLm) startHands();
   try { const v = await import(new URL(VENDOR + 'vision_bundle.mjs', location.href).href); const fs = await v.FilesetResolver.forVisionTasks(new URL(VENDOR + 'wasm', location.href).href);
     const o = d => ({ baseOptions: { modelAssetPath: LM_URL, delegate: d }, runningMode: 'VIDEO', numFaces: 1 });
-    lm = await v.FaceLandmarker.createFromOptions(fs, o('GPU')).catch(() => v.FaceLandmarker.createFromOptions(fs, o('CPU'))); note('face tracking: on (main thread' + (why ? ', ' + why : '') + ')'); }
+    faceDel = 'GPU'; lm = await v.FaceLandmarker.createFromOptions(fs, o('GPU')).catch(() => { faceDel = 'CPU'; return v.FaceLandmarker.createFromOptions(fs, o('CPU')); }); note('face tracking: on (main thread' + (why ? ', ' + why : '') + ')'); }
   catch (e2) { note('face tracking failed to load: ' + e2.message); } }
 async function startTracking() {
+  if (trkPref === 'main') return mainThreadTracking('your choice');
   note('loading face tracking…');
   try { trk = new Worker(new URL('track.worker.js', location.href), { type: 'module' });
-    const ok = await new Promise(res => { trk.onmessage = e => { if (e.data.type === 'ready') res(true); else if (e.data.type === 'error') res(false); }; trk.onerror = () => res(false); trk.postMessage({ type: 'init' }); setTimeout(() => res(false), 12000); });
+    const ok = await new Promise(res => { trk.onmessage = e => { if (e.data.type === 'ready') { faceDel = e.data.del || 'CPU'; res(true); } else if (e.data.type === 'error') res(false); }; trk.onerror = () => res(false); trk.postMessage({ type: 'init' }); setTimeout(() => res(false), 12000); });
     if (!ok) throw new Error('worker init failed');
     note('face tracking: on (background)');
-    trk.onmessage = e => { if (e.data.type === 'hands') return gotHands(e.data.hands); if (e.data.type === 'hready') { handsInWorker = true; return; } if (e.data.type === 'herr') { startHands(); return; } busy = false; const P = e.data.pts; if (!P) { if (e.data.err && ++misses > 45) mainThreadTracking('worker error'); return; } misses = 0; const L = []; for (let i = 0; i < P.length; i += 3) L.push({ x: P[i], y: P[i + 1], z: P[i + 2] }); gotFace(L, performance.now()); };
+    trk.onmessage = e => { if (e.data.type === 'hands') return gotHands(e.data.hands); if (e.data.type === 'hready') { handsInWorker = true; handDel = e.data.del || 'CPU'; return; } if (e.data.type === 'herr') { startHands(); return; } busy = false; const P = e.data.pts; if (!P) { if (e.data.err && ++misses > 45) mainThreadTracking('worker error'); return; } misses = 0; const L = []; for (let i = 0; i < P.length; i += 3) L.push({ x: P[i], y: P[i + 1], z: P[i + 2] }); gotFace(L, performance.now()); };
   } catch (e) { mainThreadTracking('no worker'); }
 }
 // ================= multiplayer (peer-to-peer, no server) =================
@@ -693,11 +694,14 @@ function headTick(now) { if (!headWalk || !lastL || now - seenAt > 300) return; 
   else if (pt > .07) { move('F'); headNext = now + 260; } else if (pt < -.07) { move('B'); headNext = now + 400; } }
 let lastTypeKey = '', perfN = 0, perfT = 0, hitches = [], perfFps = 0;
 let hb = null, ft = 1 / 60, fc = 0, seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
-const BUILD = 105; // bumped on every push, so you can tell a stale page from a slow fix
+const BUILD = 106; // bumped on every push, so you can tell a stale page from a slow fix
 const verEl = document.getElementById('ver');
+// tap the version line to move tracking between the background worker and the main thread (remembered)
+verEl.addEventListener('click', () => { if (!camOn) return; trkPref = trk ? 'main' : 'bg'; try { localStorage.setItem('fmTrk', trkPref); } catch (e) {}
+  faceDel = handDel = ''; if (trkPref === 'main') mainThreadTracking('your choice'); else { lm = null; handLm = null; startTracking(); } });
 function frame(now) {
   const rawDt = now - last; perfN++; if (rawDt > 60) hitches.push(now); if (now - perfT > 1000) { perfFps = Math.round(perfN * 1000 / (now - perfT)); perfN = 0; perfT = now; hitches = hitches.filter(t => now - t < 10000);
-    verEl.textContent = 'v' + BUILD + ' · ' + perfFps + ' fps · ' + hitches.length + ' stutters/10s · face ' + (trk ? 'bg' : lm ? 'main' : 'off') + ' · hands ' + (handsInWorker ? 'bg' : handLm ? 'main' : 'off'); }
+    verEl.textContent = 'v' + BUILD + ' · ' + perfFps + ' fps · ' + hitches.length + ' stutters/10s · face ' + (trk ? 'bg' : lm ? 'main' : 'off') + (faceDel ? '-' + faceDel.toLowerCase() : '') + ' · hands ' + (handsInWorker ? 'bg' : handLm ? 'main' : 'off') + (handDel ? '-' + handDel.toLowerCase() : '') + ' · tap to switch'; }
   const dt = Math.min(.05, rawDt / 1000); last = now;
   // camera feed -> crunchy texture + HUD face
   if (vid.readyState >= 2 && mode !== 'orb') {
