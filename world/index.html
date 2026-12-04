@@ -85,6 +85,7 @@ body.inVoid #slotSmall,body.inVoid #rowType{visibility:hidden}
 <div id="note" class="in">FaceMe World</div>
 <div id="mapBox" class="out" title="Map (tap or M to enlarge)"><canvas id="map" width="240" height="240" aria-label="Map"></canvas></div>
 <div id="bar" class="out"><div role="group" aria-label="Mode" style="display:flex;gap:2px"><button class="out modeB" data-m="orb" style="font:inherit;height:20px;padding:0 8px;color:#000">Orb</button><button class="out modeB" data-m="hidden" style="font:inherit;height:20px;padding:0 8px;color:#000">Hidden</button><button class="out modeB" data-m="face" style="font:inherit;height:20px;padding:0 8px;color:#000">Face</button></div><button id="voiceBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Voice: Real</button><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button><button id="headBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000" title="Walk by tilting your head (T)">Head walk: Off</button></div>
+<canvas id="nudgeC" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas>
 <canvas id="gunC" style="position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;image-rendering:pixelated;display:none;z-index:0"></canvas>
 <div id="pad">
   <button class="up out" id="bF" aria-label="Step forward">▲</button>
@@ -164,7 +165,7 @@ const cellPos = (x, z) => new T.Vector3(x * C, 0, z * C);
 // ---------- renderer / world ----------
 const cvs = document.getElementById('gl');
 const slotBig = document.getElementById('slotBig'), slotSmall = document.getElementById('slotSmall'), view3d = document.createElement('div'), mapWrap = document.createElement('div');
-view3d.id = 'view3d'; mapWrap.id = 'mapWrap'; view3d.appendChild(cvs); view3d.appendChild(document.getElementById('gunC')); mapWrap.appendChild(document.getElementById('map'));
+view3d.id = 'view3d'; mapWrap.id = 'mapWrap'; view3d.appendChild(cvs); view3d.appendChild(document.getElementById('nudgeC')); view3d.appendChild(document.getElementById('gunC')); mapWrap.appendChild(document.getElementById('map'));
 slotBig.appendChild(document.getElementById('note'));
 { const side = document.getElementById('side'), stats = document.createElement('div'); stats.className = 'stats'; side.appendChild(document.getElementById('faceBox')); document.querySelectorAll('#hud .stat').forEach(st => stats.appendChild(st)); side.appendChild(stats);
   const modes = document.getElementById('rowModes'); [...document.getElementById('bar').children].forEach(c => modes.appendChild(c));
@@ -173,7 +174,7 @@ let layoutReady = false, bigShow = 'map'; // the map is the main screen; tap the
 function placeScreens() { const bigEl = bigShow === 'map' ? mapWrap : view3d, smallEl = bigShow === 'map' ? view3d : mapWrap; slotBig.insertBefore(bigEl, slotBig.firstChild); slotSmall.insertBefore(smallEl, slotSmall.firstChild);
   document.getElementById('tagBig').textContent = bigShow === 'map' ? 'tap a square to walk' : 'swipe to move'; if (layoutReady) resize(); }
 function swapScreens(to3d) { bigShow = to3d === undefined ? (bigShow === 'map' ? '3d' : 'map') : to3d ? '3d' : 'map'; placeScreens(); }
-slotSmall.addEventListener('click', () => swapScreens()); slotSmall.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); swapScreens(); } });
+slotSmall.addEventListener('click', () => { if (performance.now() - swipedAt < 400) return; swapScreens(); }); slotSmall.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); swapScreens(); } });
 placeScreens();
 const R = new T.WebGLRenderer({ canvas: cvs, antialias: false, powerPreference: 'low-power' });
 let pr = Math.min(1, devicePixelRatio); R.setPixelRatio(pr);
@@ -215,7 +216,8 @@ addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (['w', 'a',
 [['bF', 'F'], ['bB', 'B'], ['bL', 'L'], ['bR', 'R']].forEach(([id, k]) => document.getElementById(id).addEventListener('pointerdown', e => { e.preventDefault(); move(k); }));
 // swipe
 let sx = 0, sy = 0; cvs.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; });
-cvs.addEventListener('pointerup', e => { if (bigShow !== '3d') return; const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.hypot(dx, dy) >= 30) autoPath = []; if (Math.hypot(dx, dy) < 30) { if (atBank && !gestOpen) { wakeBank(); return; } if (inRange) { const rr = cvs.getBoundingClientRect(); aimX = (e.clientX - rr.left) / rr.width; aimY = (e.clientY - rr.top) / rr.height; aimHold = performance.now() + 900; shoot(); } return; } if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'R' : 'L'); else move(dy < 0 ? 'F' : 'B'); });
+let swipedAt = 0;
+cvs.addEventListener('pointerup', e => { const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.hypot(dx, dy) >= 30) { autoPath = []; swipedAt = performance.now(); } else if (bigShow !== '3d') return; if (Math.hypot(dx, dy) < 30) { if (atBank && !gestOpen) { wakeBank(); return; } if (inRange) { const rr = cvs.getBoundingClientRect(); aimX = (e.clientX - rr.left) / rr.width; aimY = (e.clientY - rr.top) / rr.height; aimHold = performance.now() + 900; shoot(); } return; } if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'R' : 'L'); else move(dy < 0 ? 'F' : 'B'); });
 
 // ---------- camera + face ----------
 const vid = document.createElement('video'); vid.playsInline = true; vid.muted = true;
@@ -603,7 +605,7 @@ const canSee = (x, z) => { x = Math.round(x); z = Math.round(z); return x >= 0 &
 const isKnown = (x, z) => known[z * W + x] === 1 || downloaded.has(areaOf(x, z));
 function updatePlayers(now, dt) { let near = 0; updateSight(); seenCount = 0;
   if (actx) { const L = actx.listener, fwd = [Math.sin(-cam.rotation.y) * -1, 0, -Math.cos(cam.rotation.y)]; if (L.positionX) { L.positionX.value = cam.position.x; L.positionY.value = cam.position.y; L.positionZ.value = cam.position.z; L.forwardX.value = -Math.sin(cam.rotation.y); L.forwardY.value = 0; L.forwardZ.value = -Math.cos(cam.rotation.y); L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; } }
-  players.forEach(P => { P.mt = Math.min(1, (P.mt ?? 1) + dt / .25); const k = P.mt * P.mt * (3 - 2 * P.mt); P.cx = P.fx + (P.st.x - P.fx) * k; P.cz = P.fz + (P.st.z - P.fz) * k;
+  players.forEach(P => { P.mt = Math.min(1, (P.mt ?? 1) + dt / .1); const k = P.mt * P.mt * (3 - 2 * P.mt); P.cx = P.fx + (P.st.x - P.fx) * k; P.cz = P.fz + (P.st.z - P.fz) * k;
     const q = cellPos(P.cx, P.cz); P.g.position.set(q.x, 1.25 + Math.sin(now / 600) * .06, q.z);
     const f = D[P.st.dir || 0]; P.g.lookAt(q.x + f[0], P.g.position.y, q.z + f[1]);
     const hasFace = P.st.mode !== 'orb' && P.L && now - P.faceAt < 1500, hid = P.st.mode === 'hidden';
@@ -623,6 +625,19 @@ function updatePlayers(now, dt) { let near = 0; updateSight(); seenCount = 0;
     const tk = seen ? Math.max(0, Math.min(1, (SEE_R * C - dist) / (3 * C))) : 0; P.tySp.material.opacity = tk; P.tySp.visible = tk > .02; P.said.forEach(sl => { if (sl.sp.visible) sl.sp.material.opacity *= tk; if (tk <= .02) sl.sp.visible = false; });
     if (P.audio) { P.audio.gain.gain.value = Math.max(0, 1 - dist / (C * 4.5)) ** 1.5; const pn = P.audio.pan; if (pn.positionX) { pn.positionX.value = P.g.position.x; pn.positionY.value = P.g.position.y; pn.positionZ.value = P.g.position.z; } } });
   return near; }
+// ---------- nudge: someone you could see is typing or talking, but they're out of frame ----------
+const nudgeC = document.getElementById('nudgeC'), nx2 = nudgeC.getContext('2d'), _np = new T.Vector3();
+function drawNudges(now) { const r = nudgeC.getBoundingClientRect(), k = Math.min(2, devicePixelRatio || 1), Wn = Math.max(1, r.width * k | 0), Hn = Math.max(1, r.height * k | 0);
+  if (nudgeC.width !== Wn || nudgeC.height !== Hn) { nudgeC.width = Wn; nudgeC.height = Hn; } nx2.clearRect(0, 0, Wn, Hn); if (inVoid) return;
+  players.forEach(P => { const talking = P.A && P.A.lvl > .12, typing = !!P.st.type; if (!(talking || typing) || !canSee(P.cx, P.cz)) return;
+    _np.copy(P.g.position).applyMatrix4(cam.matrixWorldInverse); const behind = _np.z > 0; const pr = P.g.position.clone().project(cam);
+    if (!behind && Math.abs(pr.x) < .92 && Math.abs(pr.y) < .92) return; // on screen: no nudge
+    const side = (behind ? _np.x : pr.x) >= 0 ? 1 : -1;
+    const y = behind ? Hn * .62 : Math.max(Hn * .2, Math.min(Hn * .8, (1 - pr.y) / 2 * Hn)), x = side > 0 ? Wn - 26 * k : 26 * k, pulse = .75 + .25 * Math.sin(now / 160);
+    nx2.save(); nx2.translate(x, y); nx2.globalAlpha = pulse; nx2.fillStyle = typing ? '#d8ffe0' : '#5cff7a'; nx2.strokeStyle = '#000'; nx2.lineWidth = 2 * k;
+    nx2.beginPath(); nx2.moveTo(side * 16 * k, 0); nx2.lineTo(-side * 6 * k, -12 * k); nx2.lineTo(-side * 6 * k, 12 * k); nx2.closePath(); nx2.fill(); nx2.stroke();
+    nx2.font = `bold ${12 * k}px Tahoma, sans-serif`; nx2.textAlign = 'center'; nx2.fillStyle = '#fff'; nx2.strokeText(typing ? '…' : '♪', -side * 18 * k, 5 * k); nx2.fillText(typing ? '…' : '♪', -side * 18 * k, 5 * k);
+    if (behind) { nx2.font = `${10 * k}px Tahoma, sans-serif`; nx2.strokeText('behind', -side * 18 * k, 24 * k); nx2.fillText('behind', -side * 18 * k, 24 * k); } nx2.restore(); }); }
 // ---------- minimap ----------
 const mapC = document.getElementById('map'), mx = mapC.getContext('2d'), mapBox = document.getElementById('mapBox');
 const toggleMap = () => swapScreens();
@@ -636,7 +651,8 @@ mapC.addEventListener('pointerdown', e => { mapC._d = { x: e.clientX, y: e.clien
 mapC.addEventListener('pointerup', e => { if (bigShow !== 'map' || inVoid || !mapC._d || Math.hypot(e.clientX - mapC._d.x, e.clientY - mapC._d.y) > 12) return; const r = mapC.getBoundingClientRect(), k = mapC.width / r.width;
   const x = Math.floor(((e.clientX - r.left) * k - mapGeo.ox) / mapGeo.cs), z = Math.floor(((e.clientY - r.top) * k - mapGeo.oy) / mapGeo.cs); if (x < 0 || z < 0 || x >= W || z >= H) return;
   if (!isKnown(x, z)) { note("you don't know that part yet"); return; } const path = findPath(to.x, to.z, x, z); if (!path) { note("can't get there from here"); return; } autoPath = path; });
-function walkTick() { if (!autoPath.length || tw < 1 || gestOpen || inVoid) return; const nx = autoPath[0]; if (nx.x === to.x && nx.z === to.z) { autoPath.shift(); return; }
+let walkNext = 0;
+function walkTick() { if (!autoPath.length || tw < 1 || gestOpen || inVoid || performance.now() < walkNext) return; walkNext = performance.now() + 190; const nx = autoPath[0]; if (nx.x === to.x && nx.z === to.z) { autoPath.shift(); return; }
   const d = D.findIndex(([dx, dz]) => dx === nx.x - to.x && dz === nx.z - to.z); if (d < 0) { autoPath = []; return; } if (d !== dir) { move(((d - dir + 4) % 4) === 3 ? 'L' : 'R'); return; }
   move('F'); if (to.x !== nx.x || to.z !== nx.z) autoPath = []; }
 function drawMap(now) { const MW = mapC.width, MH = mapC.height, cs = Math.min(MW / W, MH / H), ox = (MW - W * cs) / 2, oy = (MH - H * cs) / 2; mapGeo = { cs, ox, oy };
@@ -652,6 +668,12 @@ function drawMap(now) { const MW = mapC.width, MH = mapC.height, cs = Math.min(M
     if (typing) { mx.fillStyle = '#fff'; mx.font = `bold ${Math.round(cs * .4)}px Tahoma`; mx.textAlign = 'left'; mx.textBaseline = 'bottom'; mx.fillText('…', X + r, Y - r * .3); } };
   if (autoPath.length) { mx.strokeStyle = '#ff3030'; mx.lineWidth = Math.max(2, cs * .1); mx.setLineDash([cs * .25, cs * .2]); mx.beginPath(); mx.moveTo(ox + (to.x + .5) * cs, oy + (to.z + .5) * cs); autoPath.forEach(c => mx.lineTo(ox + (c.x + .5) * cs, oy + (c.z + .5) * cs)); mx.stroke(); mx.setLineDash([]);
     const L2 = autoPath[autoPath.length - 1]; mx.strokeRect(ox + L2.x * cs + 2, oy + L2.z * cs + 2, cs - 4, cs - 4); }
+  // voices you can hear but can't see: a ring roughly where the sound comes from, no dot, no name
+  players.forEach(P => { if (canSee(P.cx, P.cz) || !(P.A && P.A.lvl > .1)) return; const dcell = Math.hypot(P.cx - to.x, P.cz - to.z); if (dcell > 4.5) return;
+    if (!P.fz2 || now - P.fz2.t > 4000) P.fz2 = { dx: (Math.random() - .5) * 2, dz: (Math.random() - .5) * 2, t: now };
+    if (!P.ripT || now - P.ripT > 650) { P.ripT = now; (window._rips || (window._rips = [])).push({ x: P.cx + P.fz2.dx, z: P.cz + P.fz2.dz, t: now }); } });
+  if (window._rips) { window._rips = window._rips.filter(rp => now - rp.t < 1300); window._rips.forEach(rp => { const a = (now - rp.t) / 1300; mx.globalAlpha = (1 - a) * .8; mx.strokeStyle = '#5cff7a'; mx.lineWidth = Math.max(1.5, cs * .08);
+    mx.beginPath(); mx.arc(ox + (rp.x + .5) * cs, oy + (rp.z + .5) * cs, cs * (.3 + a * 1.6), 0, 7); mx.stroke(); }); mx.globalAlpha = 1; }
   const words = [];
   players.forEach(P => { if (canSee(P.cx, P.cz)) { dot(P.cx, P.cz, P.st.dir || 0, MODE_COL[P.st.mode] || '#ccc', !!P.st.type, false);
       if (bigShow === 'map') { const live = P.st.type, said = P.lastSaid && now - P.lastSaid.t < 4000 ? P.lastSaid : null; if (live || said) words.push({ x: ox + (P.cx + .5) * cs, y: oy + (P.cz + .5) * cs - cs * .55, txt: live || said.txt, a: live ? 1 : 1 - (now - said.t) / 4000, live: !!live }); } }
@@ -951,7 +973,7 @@ function headTick(now) { if (!headWalk || !lastL || now - seenAt > 300) return; 
   else if (pt > .07) { move('F'); headNext = now + 260; } else if (pt < -.07) { move('B'); headNext = now + 400; } }
 let lastTypeKey = '', perfN = 0, perfT = 0, hitches = [], perfFps = 0;
 let hb = null, ft = 1 / 60, fc = 0, seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
-const BUILD = 109; // bumped on every push, so you can tell a stale page from a slow fix
+const BUILD = 110; // bumped on every push, so you can tell a stale page from a slow fix
 const verEl = document.getElementById('ver');
 // tap the version line to move tracking between the background worker and the main thread (remembered)
 verEl.addEventListener('click', () => { if (!camOn) return; trkPref = trk ? 'main' : 'bg'; try { localStorage.setItem('fmTrk', trkPref); } catch (e) {}
@@ -996,7 +1018,7 @@ function frame(now) {
   amb.intensity = .55 + lightK * 1.6;
   if ((expN & 15) === 0) document.body.style.background = scene.background.getStyle();
   // player
-  tw = Math.min(1, tw + dt / .22); const e = tw * tw * (3 - 2 * tw);
+  tw = Math.min(1, tw + dt / .08); const e = 1 - (1 - tw) * (1 - tw);
   const p = cellPos(from.x + (to.x - from.x) * e, from.z + (to.z - from.z) * e), a = from.a + (to.a - from.a) * e;
   bump *= .85; stepT *= .9;
   cam.position.set(p.x + Math.sin(a) * -bump * .15 * -1, 1.25 + Math.sin(tw * Math.PI) * .05 * (stepT > .1 ? 1 : 0), p.z); cam.rotation.set(0, a, 0);
@@ -1019,7 +1041,7 @@ function frame(now) {
   if (micAn) { audioFeat(micAn, myA); micLevel = myA.lvl; }
   if (lastL && mode === 'hidden') myEx = exprOf(lastL, FA, myExS, micAn ? myA : null);
   walkTick(); updateRange(now, dt); updateClub(now, dt); headTick(now); gestTick(now); padTick(now); bankTick(now); galTick(now, dt); voidTick(now);
-  near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = seenCount;
+  near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) { drawMap(now); drawNudges(now); } if ((fc & 15) === 0) document.getElementById('sRoom').textContent = seenCount;
   document.getElementById('sNear').textContent = near;
   { const cur = Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, key = liveText + (cur ? '|1' : '|0'); if (key !== lastTypeKey) { lastTypeKey = key; drawText(tcx, liveText, cur, 1); typeTex.needsUpdate = true; } }
   R.render(inVoid ? voidScene : scene, inVoid ? voidCam : cam); if ((fc & 1) === 0) drawSelfHud(now);
