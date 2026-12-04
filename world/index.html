@@ -443,6 +443,10 @@ async function joinWorld() {
     room.onPeerJoin(({ peerId: id }) => { getP(id); netTick(performance.now(), true); if (micStream) room.addStream(micStream, { target: id }); });
     room.onPeerLeave(({ peerId: id }) => dropRemote(id));
     room.onPeerStream((stream, { peerId: id }) => attachVoice(getP(id), stream));
+    // tell the door sign on Face Me pages that someone's in here (a separate lobby channel; no voice or face goes there)
+    const lobby = joinRoom({ appId: 'faceme-world-v1' }, 'faceme-world-lobby'), here = lobby.makeAction('here'), sayHere = id => here.send(1, id ? { target: id } : undefined);
+    lobby.onPeerJoin(({ peerId }) => sayHere(peerId)); setInterval(() => sayHere(), 4000); sayHere();
+    addEventListener('pagehide', () => lobby.leave());
     document.getElementById('note').textContent = 'connected to FaceMe World';
   } catch (e) { console.error(e); document.getElementById('note').textContent = 'multiplayer failed to start: ' + e.message; }
 }

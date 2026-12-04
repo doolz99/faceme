@@ -161,6 +161,13 @@ button:disabled{cursor:default;opacity:.55}
 #doorway.open .dw-flash{opacity:1}
 @keyframes dwPulse{50%{opacity:.7}}
 @media (prefers-reduced-motion:reduce){.dw-glow{animation:none}.dw-room,.dw-leaf{transition:none}}
+#drips{position:absolute;left:0;top:0;pointer-events:none;z-index:3}
+.dw-sign{position:absolute;left:calc(50% + 84px);bottom:42%;width:96px;padding:6px 6px 7px;box-sizing:border-box;background:#c0c0c0;border:2px solid;border-color:#fff #404040 #404040 #fff;display:flex;flex-direction:column;align-items:center;gap:4px;font:bold 11px Tahoma,"MS Sans Serif",sans-serif;color:#000;text-align:center}
+.dw-sign small{font-size:8px;letter-spacing:1px;color:#333}
+.dw-sign b{display:block;width:100%;padding:3px 0;background:#000;border:2px solid;border-color:#404040 #fff #fff #404040;color:#7a7a7a;font-size:12px}
+.dw-lamp{width:14px;height:14px;border-radius:50%;background:#555;border:2px solid #333}
+.dw-sign.on b{color:#5cff7a}.dw-sign.on .dw-lamp{background:#5cff7a;box-shadow:0 0 10px #5cff7a}
+.dw-sign.off b{color:#ff4a4a}
 </style>
 </head>
 <body>
@@ -254,6 +261,7 @@ button:disabled{cursor:default;opacity:.55}
 </div>
 
 <!-- scroll past the app: a door into FaceMe World -->
+<canvas id="drips" aria-hidden="true"></canvas>
 <section id="doorway" aria-label="A door at the bottom of the page">
   <div class="dw-fade"></div>
   <div class="dw-room" id="dwRoom">
@@ -262,6 +270,7 @@ button:disabled{cursor:default;opacity:.55}
         <span class="dw-in"><span class="dw-glow"></span></span>
         <span class="dw-leaf"><i class="dw-knob"></i></span>
       </a>
+      <div class="dw-sign" aria-live="polite"><small>FACEME WORLD</small><span class="dw-lamp" id="dwLamp"></span><b id="dwSign">CHECKING…</b></div>
     </div>
     <div class="dw-floor"><svg class="dw-lines" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true"><g stroke="#5b6067" stroke-width="2" vector-effect="non-scaling-stroke"><line x1="20" y1="0" x2="-2620" y2="400"/><line x1="60" y1="0" x2="-2360" y2="400"/><line x1="100" y1="0" x2="-2100" y2="400"/><line x1="140" y1="0" x2="-1840" y2="400"/><line x1="180" y1="0" x2="-1580" y2="400"/><line x1="220" y1="0" x2="-1320" y2="400"/><line x1="260" y1="0" x2="-1060" y2="400"/><line x1="300" y1="0" x2="-800" y2="400"/><line x1="340" y1="0" x2="-540" y2="400"/><line x1="380" y1="0" x2="-280" y2="400"/><line x1="420" y1="0" x2="-20" y2="400"/><line x1="460" y1="0" x2="240" y2="400"/><line x1="500" y1="0" x2="500" y2="400"/><line x1="540" y1="0" x2="760" y2="400"/><line x1="580" y1="0" x2="1020" y2="400"/><line x1="620" y1="0" x2="1280" y2="400"/><line x1="660" y1="0" x2="1540" y2="400"/><line x1="700" y1="0" x2="1800" y2="400"/><line x1="740" y1="0" x2="2060" y2="400"/><line x1="780" y1="0" x2="2320" y2="400"/><line x1="820" y1="0" x2="2580" y2="400"/><line x1="860" y1="0" x2="2840" y2="400"/><line x1="900" y1="0" x2="3100" y2="400"/><line x1="940" y1="0" x2="3360" y2="400"/><line x1="980" y1="0" x2="3620" y2="400"/><line x1="0" y1="3.1" x2="1000" y2="3.1"/><line x1="0" y1="11.4" x2="1000" y2="11.4"/><line x1="0" y1="24.7" x2="1000" y2="24.7"/><line x1="0" y1="42.6" x2="1000" y2="42.6"/><line x1="0" y1="65.1" x2="1000" y2="65.1"/><line x1="0" y1="92.1" x2="1000" y2="92.1"/><line x1="0" y1="123.4" x2="1000" y2="123.4"/><line x1="0" y1="159.0" x2="1000" y2="159.0"/><line x1="0" y1="198.9" x2="1000" y2="198.9"/><line x1="0" y1="243.0" x2="1000" y2="243.0"/><line x1="0" y1="291.2" x2="1000" y2="291.2"/><line x1="0" y1="343.6" x2="1000" y2="343.6"/><line x1="0" y1="400.0" x2="1000" y2="400.0"/></g></svg><span class="dw-spill"></span></div>
     <div class="dw-flash" id="dwFlash"></div>
@@ -2528,6 +2537,47 @@ startCamera();
 document.getElementById('dwDoor').addEventListener('click', e => { e.preventDefault(); const dw = document.getElementById('doorway');
   if (dw.classList.contains('open')) return; dw.classList.add('open'); setTimeout(() => { location.href = 'world/'; }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 50 : 1300); });
 addEventListener('pageshow', e => { if (e.persisted) document.getElementById('doorway').classList.remove('open'); });
+
+// ---------- the camera drips down the page to the door ----------
+(() => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const cv = document.getElementById('drips'), g = cv.getContext('2d'), src = document.getElementById('out'), scr = document.getElementById('screen'), floorEl = document.querySelector('.dw-floor');
+  let top = 0, floorY = 0, drips = [], puddles = [], specks = [], nextAt = 0, last = performance.now(), lay = 0;
+  const layout = () => { const r = scr.getBoundingClientRect(), f = floorEl.getBoundingClientRect(); top = r.bottom + scrollY - 4; floorY = f.top + scrollY - top; const w = document.documentElement.clientWidth, h = Math.max(10, Math.round(floorY + 160));
+    cv.style.top = top + 'px'; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } };
+  const colorAt = sx => { try { const d = src.getContext('2d').getImageData(Math.max(0, Math.min(src.width - 1, sx | 0)), src.height - 2, 1, 1).data; return `rgb(${d[0]},${d[1]},${d[2]})`; } catch (e) { return '#232a33'; } };
+  function spawn(now) { const r = scr.getBoundingClientRect(); if (!r.width) return; const x = r.left + 10 + Math.random() * (r.width - 20), sx = (x - r.left) / r.width * src.width;
+    drips.push({ x, sx, w: 3 + Math.random() * 5, head: 0, tail: 0, v: 0, ooze: 600 + Math.random() * 1200, born: now, len: 90 + Math.random() * 220, land: floorY + 6 + Math.random() * 70, col: colorAt(sx), hit: false }); }
+  function frame(now) { requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now; if (document.hidden) return;
+    if (now - lay > 1000) { lay = now; layout(); }
+    if (now > nextAt && drips.length < 14) { spawn(now); nextAt = now + 350 + Math.random() * 1100; }
+    g.clearRect(0, 0, cv.width, cv.height);
+    drips = drips.filter(d => { const age = now - d.born;
+      if (age < d.ooze) d.head = 4 + 26 * (age / d.ooze) ** 2; // swelling at the lip before it lets go
+      else if (!d.hit) { d.v = Math.min(820, d.v + 900 * dt); d.head += d.v * dt; d.tail = Math.max(d.tail, d.head - d.len); if (d.head >= d.land) { d.head = d.land; d.hit = true; for (let k = 0; k < 4; k++) specks.push({ x: d.x, y: d.land, vx: (Math.random() - .5) * 160, vy: -60 - Math.random() * 120, t: now, col: d.col }); } }
+      else { d.tail += Math.max(d.v, 300) * dt; if (d.tail >= d.head - 2) { const depth = (d.land - floorY) / 80; puddles.push({ x: d.x, y: d.land, r: 0, rmax: (6 + d.w * 2.2) * (.7 + depth * .6), t: now, col: d.col }); return false; } }
+      // body: the bottom of the live camera image, stretched into a streak
+      const bodyTop = Math.max(0, d.tail), bodyLen = Math.max(1, d.head - bodyTop);
+      try { g.drawImage(src, Math.max(0, d.sx - 1), src.height - 10, 3, 10, d.x - d.w / 2, bodyTop, d.w, bodyLen); } catch (e) {}
+      g.fillStyle = d.col; g.beginPath(); g.ellipse(d.x, d.head, d.w * .75, d.w * (d.hit ? .6 : 1.05), 0, 0, 6.283); g.fill(); return true; });
+    specks = specks.filter(p => { const a = (now - p.t) / 1000; if (a > .5) return false; g.globalAlpha = 1 - a * 2; g.fillStyle = p.col; g.fillRect(p.x + p.vx * a, p.y + p.vy * a + 400 * a * a, 3, 3); g.globalAlpha = 1; return true; });
+    puddles = puddles.filter(p => { const a = (now - p.t) / 1000; if (a > 14) return false; p.r += (p.rmax - p.r) * Math.min(1, dt * 3);
+      g.globalAlpha = Math.min(.9, 1.2 - a / 14); g.fillStyle = p.col; g.beginPath(); g.ellipse(p.x, p.y, p.r, p.r * .28, 0, 0, 6.283); g.fill(); g.globalAlpha = 1; return true; });
+    if (puddles.length > 40) puddles.splice(0, puddles.length - 40); }
+  addEventListener('resize', layout); layout(); requestAnimationFrame(frame); })();
+
+// ---------- the sign: is anyone in the world? (listens on a separate lobby channel; you don't join the world) ----------
+(() => { const sign = document.querySelector('.dw-sign'), txt = document.getElementById('dwSign'), heard = new Map(); let room = null, leaveT = 0, startedAt = 0;
+  const show = () => { const now = Date.now(); for (const [k, t] of heard) if (now - t > 12000) heard.delete(k); const n = heard.size;
+    if (n) { txt.textContent = n + (n === 1 ? ' PERSON INSIDE' : ' PEOPLE INSIDE'); sign.className = 'dw-sign on'; }
+    else if (room && now - startedAt < 9000) { txt.textContent = 'CHECKING…'; sign.className = 'dw-sign'; }
+    else { txt.textContent = 'EMPTY'; sign.className = 'dw-sign off'; } };
+  async function listen() { if (room) return; startedAt = Date.now(); show();
+    try { const { joinRoom } = await import('./vendor/trystero.mjs'); room = joinRoom({ appId: 'faceme-world-v1' }, 'faceme-world-lobby'); const here = room.makeAction('here');
+      here.onMessage((d, { peerId }) => { heard.set(peerId, Date.now()); show(); }); room.onPeerLeave(({ peerId }) => { heard.delete(peerId); show(); }); }
+    catch (e) { txt.textContent = 'NO SIGNAL'; sign.className = 'dw-sign'; } }
+  new IntersectionObserver(es => { const vis = es.some(e => e.isIntersecting); clearTimeout(leaveT);
+    if (vis) listen(); else leaveT = setTimeout(() => { if (room) { room.leave(); room = null; heard.clear(); } }, 30000); }, { rootMargin: '400px' }).observe(document.getElementById('doorway'));
+  setInterval(show, 2000); })();
 </script>
 </body>
 </html>
