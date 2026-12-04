@@ -2,6 +2,9 @@
 const VENDOR = new URL('../vendor/mediapipe/', self.location.href).href;
 const LM_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 let lm = null, lastTs = 0;
+// MediaPipe loads its wasm glue with importScripts(), which module workers don't allow ("ModuleFactory not set").
+// Load the script ourselves and run it at global scope instead.
+self.importScripts = (...urls) => { for (const u of urls) { const x = new XMLHttpRequest(); x.open('GET', u, false); x.send(); if (x.status && x.status >= 400) throw new Error('load failed ' + u); (0, eval)(x.responseText); } };
 
 self.onmessage = async (e) => {
   const m = e.data;

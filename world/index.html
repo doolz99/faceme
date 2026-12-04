@@ -19,7 +19,9 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 #hud{position:fixed;left:0;right:0;bottom:0;height:116px;display:flex;align-items:center;justify-content:center;gap:14px;box-sizing:border-box}
 #hud .stat{width:84px;display:flex;flex-direction:column;align-items:center;gap:4px}
 #hud .lcd{width:78px;height:44px;background:#000;display:flex;align-items:center;justify-content:center;font-family:VT323,monospace;font-size:40px;color:#ff2020;text-shadow:0 0 6px #ff2020}
-#face{width:92px;height:92px;image-rendering:pixelated;background:#000}
+#faceBox{position:relative;width:92px;height:92px;background:#000;overflow:hidden}
+#faceVid{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;transform:scaleX(-1);opacity:.28;filter:grayscale(.4)}
+#face{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
 #pad{position:fixed;right:10px;bottom:126px;display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(2,52px);gap:4px}
 #pad button{font-size:18px;color:#000;padding:0}
 #pad button:active{border-color:#404040 #fff #fff #404040;box-shadow:inset 1px 1px #808080}
@@ -49,7 +51,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 <form id="sayF" class="out" style="position:fixed;left:8px;bottom:124px;display:flex;gap:4px;padding:4px;width:min(calc(100vw - 194px),340px);box-sizing:border-box"><label for="say" style="position:absolute;left:-9999px">Type</label><input id="say" class="in" autocomplete="off" maxlength="200" placeholder="type… (Enter to send)" style="flex:1;min-width:0;height:24px;font:inherit;padding:0 6px;background:#fff;color:#000;outline:none"><button class="out" style="font:inherit;color:#000;padding:0 10px">Say</button></form>
 <div id="hud" class="out">
   <div class="stat"><div class="lcd in" id="sRoom">1</div>HERE</div>
-  <canvas id="face" class="in" width="96" height="96" aria-label="You, as others see you"></canvas>
+  <div id="faceBox" class="in" role="img" aria-label="You, as others see you"><video id="faceVid" muted playsinline autoplay aria-hidden="true"></video><canvas id="face" width="96" height="96"></canvas></div>
   <div class="stat"><div class="lcd in" id="sNear">0</div>NEAR</div>
 </div>
 <div id="msg"><div class="win out">
@@ -139,7 +141,7 @@ cvs.addEventListener('pointerup', e => { const dx = e.clientX - sx, dy = e.clien
 const vid = document.createElement('video'); vid.playsInline = true; vid.muted = true;
 const lo = document.createElement('canvas'); lo.width = 72; lo.height = 72; const revealNoise = new Float32Array(72 * 72).map(() => Math.random()); let FA = 4 / 3; let mb = null; const lx = lo.getContext('2d', { willReadFrequently: true });
 const det = document.createElement('canvas'); det.width = 64; det.height = 48; const dx = det.getContext('2d');
-const faceC = document.getElementById('face'), fx = faceC.getContext('2d');
+const faceC = document.getElementById('face'), faceVid = document.getElementById('faceVid');
 const tex = new T.CanvasTexture(lo); tex.magFilter = T.NearestFilter; tex.minFilter = T.NearestFilter; tex.colorSpace = T.SRGBColorSpace;
 let lm = null, tri = null;
 
@@ -382,20 +384,16 @@ let myStyle = 'pixtoon', myExS = {}, myEx = { eyes: 'open', mouth: 'flat', open:
 const floors = []; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (!isWall(x, z)) floors.push({ x, z });
 mirrors.forEach(mr => { const g = makeMask(); masks.push({ g, x: mr.x, z: mr.z, fx: mr.x, fz: mr.z, t: 1, still: true, style: mr.style }); });
 masks.slice(1).forEach(m => { m.g.remove(m.g.userData.light); m.g.userData.light = null; }); // one green light is plenty for phones
-// your own avatar, drawn by itself into the bottom screen. It renders into a corner of the main canvas that sits hidden
-// under the bottom panel, and gets copied straight across (no GPU read-back, which some phones can't do).
-const SELF_PX = 96;
+// your own avatar in the bottom screen: a tiny second renderer that draws only you (layer 1); your camera plays faded behind it
+const SELF_PX = 96, selfR = new T.WebGLRenderer({ canvas: faceC, alpha: true, antialias: false, powerPreference: 'low-power' }); selfR.setPixelRatio(1); selfR.setSize(SELF_PX, SELF_PX, false); selfR.setClearColor(0x000000, 0);
 const selfCam = new T.PerspectiveCamera(46, 1, .1, 10); selfCam.position.set(0, -100 + .02, 1.5); selfCam.lookAt(0, -100, 0); selfCam.layers.set(1); [amb, sun, sun2].forEach(l => l.layers.enable(1));
 const selfMask = { g: makeMask(), x: -60, z: -60, fx: -60, fz: -60, t: 1, still: true, style: 'pixtoon', self: true }; selfMask.g.remove(selfMask.g.userData.light); selfMask.g.userData.light = null; masks.push(selfMask);
-const _vp = new T.Vector4(), _cc = new T.Color();
+selfMask.g.traverse(o => o.layers.set(1));
+let selfN = 0;
 function drawSelfHud(now) { const g = selfMask.g; g.position.set(0, -100 + Math.sin(now / 600) * .03, 0); g.rotation.set(0, 0, 0); g.userData.type.visible = false; g.userData.said.forEach(sp => sp.visible = false);
-  g.traverse(o => o.layers.set(1));
-  const bg = scene.background, fog = scene.fog, ca = R.getClearAlpha(); R.getClearColor(_cc); R.getViewport(_vp);
-  scene.background = null; scene.fog = null; R.setViewport(0, 0, SELF_PX, SELF_PX); R.setScissor(0, 0, SELF_PX, SELF_PX); R.setScissorTest(true); R.setClearColor(0x000000, 1); R.clear();
-  R.render(scene, selfCam); R.setScissorTest(false); R.setViewport(_vp); R.setClearColor(_cc, ca); scene.background = bg; scene.fog = fog;
-  const k = R.getPixelRatio(), sz = SELF_PX * k; fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over'; fx.drawImage(R.domElement, 0, R.domElement.height - sz, sz, sz, 0, 0, SELF_PX, SELF_PX);
-  // your camera, faded in behind (screen-blended so it only shows where you aren't)
-  if (camOn && vid.videoWidth) { fx.save(); fx.globalCompositeOperation = 'screen'; fx.globalAlpha = .3; fx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)}) grayscale(.4)`; fx.translate(SELF_PX, 0); fx.scale(-1, 1); fx.drawImage(vid, 0, 0, vid.videoWidth, vid.videoHeight, 0, 0, SELF_PX, SELF_PX); fx.restore(); } }
+  if (camOn && faceVid.srcObject !== vid.srcObject) { faceVid.srcObject = vid.srcObject; faceVid.play().catch(() => {}); }
+  if (++selfN % 30 === 0) faceVid.style.filter = `grayscale(.4) brightness(${Math.min(2.5, gain).toFixed(2)})`;
+  const bg = scene.background, fog = scene.fog; scene.background = null; scene.fog = null; selfR.render(scene, selfCam); scene.background = bg; scene.fog = fog; }
 function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const opts = D.map(([dx, dz]) => ({ x: m.x + dx, z: m.z + dz })).filter(c => !isWall(c.x, c.z) && !(c.x === to.x && c.z === to.z));
   if (!opts.length) return; const c = opts[Math.random() * opts.length | 0]; m.fx = m.x; m.fz = m.z; m.x = c.x; m.z = c.z; m.t = 0; m.next = now + 900 + Math.random() * 1800; }
 
@@ -417,7 +415,7 @@ async function startTracking() {
     const ok = await new Promise(res => { trk.onmessage = e => { if (e.data.type === 'ready') res(true); else if (e.data.type === 'error') res(false); }; trk.onerror = () => res(false); trk.postMessage({ type: 'init' }); setTimeout(() => res(false), 12000); });
     if (!ok) throw new Error('worker init failed');
     note('face tracking: on (background)');
-    trk.onmessage = e => { busy = false; const P = e.data.pts; if (!P) { if (++misses > 45) mainThreadTracking(e.data.err ? 'worker error' : 'worker found no face'); return; } misses = 0; const L = []; for (let i = 0; i < P.length; i += 3) L.push({ x: P[i], y: P[i + 1], z: P[i + 2] }); gotFace(L, performance.now()); };
+    trk.onmessage = e => { busy = false; const P = e.data.pts; if (!P) { if (e.data.err && ++misses > 45) mainThreadTracking('worker error'); return; } misses = 0; const L = []; for (let i = 0; i < P.length; i += 3) L.push({ x: P[i], y: P[i + 1], z: P[i + 2] }); gotFace(L, performance.now()); };
   } catch (e) { mainThreadTracking('no worker'); }
 }
 // ================= multiplayer (peer-to-peer, no server) =================
