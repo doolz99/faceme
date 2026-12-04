@@ -38,7 +38,8 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 <canvas id="gl"></canvas>
 <div id="note" class="in">FaceMe World</div>
 <div id="mapBox" class="out" title="Map (tap or M to enlarge)"><canvas id="map" width="240" height="240" aria-label="Map"></canvas></div>
-<div id="bar" class="out"><div role="group" aria-label="Mode" style="display:flex;gap:2px"><button class="out modeB" data-m="orb" style="font:inherit;height:20px;padding:0 8px;color:#000">Orb</button><button class="out modeB" data-m="hidden" style="font:inherit;height:20px;padding:0 8px;color:#000">Hidden</button><button class="out modeB" data-m="face" style="font:inherit;height:20px;padding:0 8px;color:#000">Face</button></div><button id="voiceBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Voice: Real</button><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button></div>
+<div id="bar" class="out"><div role="group" aria-label="Mode" style="display:flex;gap:2px"><button class="out modeB" data-m="orb" style="font:inherit;height:20px;padding:0 8px;color:#000">Orb</button><button class="out modeB" data-m="hidden" style="font:inherit;height:20px;padding:0 8px;color:#000">Hidden</button><button class="out modeB" data-m="face" style="font:inherit;height:20px;padding:0 8px;color:#000">Face</button></div><button id="voiceBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Voice: Real</button><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button><button id="headBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000" title="Walk by tilting your head (T)">Head walk: Off</button></div>
+<canvas id="gunC" style="position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;image-rendering:pixelated;display:none;z-index:0"></canvas>
 <div id="pad">
   <button class="up out" id="bF" aria-label="Step forward">▲</button>
   <button class="out" id="bL" aria-label="Turn left">◀</button>
@@ -67,17 +68,19 @@ const LM_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/
 
 // ---------- map ----------
 const MAP = [
-  '#########',
-  '#...1...#',
-  '#.......#',
-  '#.......#',
-  '#.......#',
-  '#.......#',
-  '#.......#',
-  '#.......#',
-  '#########'];
+  '###################',
+  '#...1...###########',
+  '#.......#........T#',
+  '#.......#........T#',
+  '#................T#',
+  '#.......#........T#',
+  '#.......#........T#',
+  '#.......###########',
+  '###################'];
 const C = 2.2, WH = 2.4;
-const isWall = (x, z) => !MAP[z] || !MAP[z][x] || MAP[z][x] === '#';
+const isWall = (x, z) => !MAP[z] || !MAP[z][x] || MAP[z][x] === '#' || MAP[z][x] === 'T';
+const isBlock = (x, z) => MAP[z][x] === '#';
+const RANGE_X = 9; // cells with x >= this are the shooting range
 const cellPos = (x, z) => new T.Vector3(x * C, 0, z * C);
 
 // ---------- renderer / world ----------
@@ -92,7 +95,7 @@ const amb = new T.AmbientLight(0xffffff, .55); scene.add(amb);
 const sun = new T.DirectionalLight(0xffffff, 1.4); sun.position.set(3, 8, 5); scene.add(sun); const sun2 = new T.DirectionalLight(0xbfcfff, .5); sun2.position.set(-6, 4, -3); scene.add(sun2);
 const edgeMat = new T.LineBasicMaterial({ color: LINE, fog: true });
 const boxG = new T.BoxGeometry(C, WH, C), boxE = new T.EdgesGeometry(boxG);
-{ const cells = []; for (let z = 0; z < MAP.length; z++) for (let x = 0; x < MAP[z].length; x++) if (isWall(x, z)) cells.push(cellPos(x, z));
+{ const cells = []; for (let z = 0; z < MAP.length; z++) for (let x = 0; x < MAP[z].length; x++) if (isBlock(x, z)) cells.push(cellPos(x, z));
   const inst = new T.InstancedMesh(boxG, wallFill, cells.length), M4 = new T.Matrix4(), ep = boxE.attributes.position.array, lines = new Float32Array(ep.length * cells.length);
   cells.forEach((p, i) => { M4.makeTranslation(p.x, WH / 2, p.z); inst.setMatrixAt(i, M4); for (let k = 0; k < ep.length; k += 3) { lines[i * ep.length + k] = ep[k] + p.x; lines[i * ep.length + k + 1] = ep[k + 1] + WH / 2; lines[i * ep.length + k + 2] = ep[k + 2] + p.z; } });
   inst.frustumCulled = false; scene.add(inst); const lg = new T.BufferGeometry(); lg.setAttribute('position', new T.BufferAttribute(lines, 3)); const ls = new T.LineSegments(lg, edgeMat); ls.frustumCulled = false; scene.add(ls); }
@@ -121,7 +124,7 @@ addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (k === 'w' 
 [['bF', 'F'], ['bB', 'B'], ['bL', 'L'], ['bR', 'R']].forEach(([id, k]) => document.getElementById(id).addEventListener('pointerdown', e => { e.preventDefault(); move(k); }));
 // swipe
 let sx = 0, sy = 0; cvs.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; });
-cvs.addEventListener('pointerup', e => { const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.hypot(dx, dy) < 30) return; if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'R' : 'L'); else move(dy < 0 ? 'F' : 'B'); });
+cvs.addEventListener('pointerup', e => { const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.hypot(dx, dy) < 30) { if (inRange) { aimX = e.clientX / innerWidth; aimY = e.clientY / innerHeight; aimHold = performance.now() + 900; shoot(); } return; } if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'R' : 'L'); else move(dy < 0 ? 'F' : 'B'); });
 
 // ---------- camera + face ----------
 const vid = document.createElement('video'); vid.playsInline = true; vid.muted = true;
@@ -354,7 +357,7 @@ async function startHands() { try { const v = await import(new URL(VENDOR + 'vis
   handLm = await v.HandLandmarker.createFromOptions(fs, o('GPU')).catch(() => v.HandLandmarker.createFromOptions(fs, o('CPU'))); } catch (e) { console.warn('hands unavailable', e); } }
 function trackHands(now, vw, vh, sw, sh) {
   hcx.save(); hcx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)})`; hcx.translate(hcv.width, 0); hcx.scale(-1, 1); hcx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, hcv.width, hcv.height); hcx.restore();
-  const active = now - handSeen < 600, gapMs = active ? 66 : 300;
+  const active = now - handSeen < 600, gapMs = inRange ? 40 : active ? 66 : 300;
   if (handLm && faceXf && now - handTs > gapMs) { handTs = now; try { const r = handLm.detectForVideo(hcv, now); hands = (r && r.landmarks) || []; if (hands.length) { handSeen = now; hands.slice(0, 2).forEach((L, k) => buildHand(k, L)); } } catch (e) {} }
   if (hands.length && now - handSeen < 400) featherHands(hands.slice(0, 2));
   const show = now - handSeen < 400;
@@ -520,6 +523,81 @@ function drawMap(now) { const S = mapC.width, cs = S / Math.max(W, H), ox = (S -
 // ---------- loop ----------
 function resize() { const w = innerWidth, h = innerHeight - 116 - 26; R.setSize(w, h, false); cvs.style.height = h + 'px'; cvs.style.top = '26px'; cam.aspect = w / h; cam.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
+// ---------- shooting range ----------
+let inRange = false, score = 0, ammo = 6, aimX = .5, aimY = .5, aimHold = 0, recoil = 0, flashT = 0, pops = [], gunSeen = 0, tipsWas = 'apart', thumbsWas = 'apart', lastShot = 0;
+const targets = [], rayc = new T.Raycaster();
+{ const postM = new T.MeshStandardMaterial({ color: 0x6b6f75, flatShading: true });
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (MAP[z][x] === 'T') {
+    const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), tex = new T.CanvasTexture(c); tex.magFilter = T.NearestFilter; tex.colorSpace = T.SRGBColorSpace;
+    const paint = () => { g.fillStyle = '#f2f2ee'; g.fillRect(0, 0, 32, 32); [[15, '#c42020'], [12, '#f2f2ee'], [9, '#c42020'], [6, '#f2f2ee'], [3, '#c42020']].forEach(([r, col]) => { g.fillStyle = col; for (let yy = 0; yy < 32; yy++) for (let xx = 0; xx < 32; xx++) if ((xx - 15.5) ** 2 + (yy - 15.5) ** 2 <= r * r) g.fillRect(xx, yy, 1, 1); }); g.strokeStyle = '#2a2d31'; g.strokeRect(.5, .5, 31, 31); tex.needsUpdate = true; };
+    paint(); const base = cellPos(x, z); base.x -= C / 2 - .2; const grp = new T.Group(); grp.position.copy(base); scene.add(grp);
+    const post = new T.Mesh(new T.BoxGeometry(.08, 1, .08), postM); post.position.y = .5; grp.add(post);
+    const pivot = new T.Group(); pivot.position.y = 1; grp.add(pivot); const board = new T.Mesh(new T.PlaneGeometry(1.1, 1.1), new T.MeshBasicMaterial({ map: tex, side: T.DoubleSide })); board.rotation.y = -Math.PI / 2; board.position.y = .55; pivot.add(board);
+    const eg = new T.LineSegments(new T.EdgesGeometry(board.geometry), edgeMat); board.add(eg);
+    targets.push({ x, z, g, tex, paint, pivot, board, up: 1, state: 'up', back: 0 }); } }
+// a sign over the doorway
+{ const c = document.createElement('canvas'); c.width = 128; c.height = 32; const g = c.getContext('2d'); g.fillStyle = '#c0c0c0'; g.fillRect(0, 0, 128, 32); g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 2); g.fillStyle = '#404040'; g.fillRect(0, 30, 128, 2);
+  g.fillStyle = '#c42020'; g.font = 'bold 20px Tahoma, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('RANGE  ▶', 64, 17); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
+  const sp = new T.Sprite(new T.SpriteMaterial({ map: t })); sp.scale.set(1.6, .4, 1); sp.position.set(8 * C, 2.05, 4 * C); scene.add(sp); }
+// sounds (made on the fly)
+function sfx(kind) { if (!actx) return; const t0 = actx.currentTime, out = actx.createGain(); out.connect(actx.destination);
+  if (kind === 'shot') { const n = actx.createBufferSource(), b = actx.createBuffer(1, actx.sampleRate * .35, actx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+    n.buffer = b; const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(5000, t0); lp.frequency.exponentialRampToValueAtTime(300, t0 + .3); n.connect(lp).connect(out); out.gain.value = .9; n.start(t0);
+    const o = actx.createOscillator(), og = actx.createGain(); o.frequency.setValueAtTime(140, t0); o.frequency.exponentialRampToValueAtTime(40, t0 + .15); og.gain.setValueAtTime(.9, t0); og.gain.exponentialRampToValueAtTime(.001, t0 + .18); o.connect(og).connect(out); o.start(t0); o.stop(t0 + .2); return; }
+  const blip = (f, at, len, type = 'square', v = .25) => { const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, t0 + at); g.gain.exponentialRampToValueAtTime(.001, t0 + at + len); o.connect(g).connect(out); o.start(t0 + at); o.stop(t0 + at + len + .02); };
+  if (kind === 'empty') blip(1800, 0, .03, 'square', .15);
+  else if (kind === 'reload') { blip(900, 0, .04); blip(600, .12, .05); blip(1400, .26, .04); }
+  else if (kind === 'hit') { blip(880, 0, .06); blip(1320, .06, .1); }
+  else if (kind === 'bull') { blip(880, 0, .06); blip(1320, .06, .06); blip(1760, .12, .14); } }
+function reload() { if (!inRange || ammo === 6) return; ammo = 6; sfx('reload'); pops.push({ t: performance.now(), x: .5, y: .82, txt: 'RELOADED' }); }
+function shoot() { const now = performance.now(); if (!inRange || now - lastShot < 120) return; lastShot = now;
+  if (ammo <= 0) { sfx('empty'); pops.push({ t: now, x: .5, y: .82, txt: 'RELOAD (thumbs)' }); return; }
+  ammo--; recoil = 1; flashT = now; sfx('shot');
+  rayc.setFromCamera(new T.Vector2(aimX * 2 - 1, -(aimY * 2 - 1)), cam);
+  const hit = rayc.intersectObjects(targets.filter(t => t.up > .8).map(t => t.board), false)[0];
+  if (hit) { const tg = targets.find(t => t.board === hit.object), u = hit.uv, r = Math.hypot(u.x - .5, u.y - .5), pts = r < .1 ? 10 : r < .19 ? 5 : r < .29 ? 3 : r < .48 ? 1 : 0;
+    tg.g.fillStyle = '#111'; tg.g.fillRect(Math.floor(u.x * 32) - 1, Math.floor((1 - u.y) * 32) - 1, 2, 2); tg.tex.needsUpdate = true;
+    if (pts) { score += pts; tg.state = 'down'; tg.back = now + 1600 + Math.random() * 2400; sfx(pts === 10 ? 'bull' : 'hit'); pops.push({ t: now, x: aimX, y: aimY, txt: '+' + pts }); } } }
+addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (k === ' ' && inRange) { e.preventDefault(); shoot(); } else if (k === 'r') reload(); });
+// two hands together like a gun: tap pointer fingertips together = shoot, thumbs together = reload
+function gunGesture(now) { if (!inRange || hands.length < 2 || now - handSeen > 300) return;
+  const [A, B] = hands, d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y), hs = (d(A[0], A[9]) + d(B[0], B[9])) / 2 || .1;
+  if (d(A[0], B[0]) > hs * 2.2) return; // hands must be together
+  gunSeen = now; const mx = (A[8].x + B[8].x) / 2, my = (A[8].y + B[8].y) / 2;
+  if (now > aimHold) { aimX += (Math.max(.04, Math.min(.96, .5 + (mx - .5) * 1.8)) - aimX) * .5; aimY += (Math.max(.08, Math.min(.92, .5 + (my - .45) * 1.8)) - aimY) * .5; }
+  const tips = d(A[8], B[8]) / hs, th = d(A[4], B[4]) / hs;
+  const tipsNow = tips < .3 ? 'touch' : tips > .5 ? 'apart' : tipsWas, thNow = th < .3 ? 'touch' : th > .5 ? 'apart' : thumbsWas;
+  if (tipsNow === 'touch' && tipsWas === 'apart') shoot(); if (thNow === 'touch' && thumbsWas === 'apart') reload(); tipsWas = tipsNow; thumbsWas = thNow; }
+const gunC = document.getElementById('gunC'), gx = gunC.getContext('2d');
+function drawGun(now) { const GW = 240, GH = Math.round(240 * innerHeight / innerWidth); if (gunC.width !== GW || gunC.height !== GH) { gunC.width = GW; gunC.height = GH; }
+  gx.clearRect(0, 0, GW, GH); const cx = Math.round(aimX * GW), cy = Math.round(aimY * GH), live = now - gunSeen < 400;
+  gx.fillStyle = live ? '#5cff7a' : '#fff'; [[-7, 0, 4, 1], [4, 0, 4, 1], [0, -7, 1, 4], [0, 4, 1, 4]].forEach(([a, b, w, h]) => gx.fillRect(cx + a, cy + b, w, h)); gx.fillRect(cx, cy, 1, 1);
+  // a chunky pixel pistol that leans toward the crosshair and kicks on each shot
+  recoil *= .8; const k = GH / innerHeight, hudTop = (document.getElementById('sayF').getBoundingClientRect().top || innerHeight) * k; const bx = Math.round(GW / 2 + (aimX - .5) * GW * .35), by = Math.round(hudTop + 6 + recoil * 10 - (.5 - aimY) * 18);
+  const R = (x, y, w, h, c) => { gx.fillStyle = c; gx.fillRect(bx + x, by + y, w, h); };
+  R(-9, -46, 18, 40, '#2a2d31'); R(-7, -44, 3, 36, '#5b6067'); R(-5, -54, 10, 10, '#1b1d20'); R(-2, -58, 4, 4, '#1b1d20'); R(-16, -14, 32, 22, '#e6d2b8'); R(-16, -14, 32, 3, '#f4e6d2'); R(-16, 5, 32, 3, '#b89c80'); R(-2, -14, 4, 22, '#b89c80');
+  if (now - flashT < 60) { R(-6, -70, 12, 12, '#fff2a0'); R(-3, -76, 6, 6, '#fff'); gx.fillStyle = 'rgba(255,240,160,.9)'; gx.fillRect(cx - 2, cy - 2, 5, 5); }
+  gx.font = 'bold 10px Tahoma, sans-serif'; gx.textAlign = 'left'; const sy0 = Math.round(62 * k); gx.fillStyle = '#000'; gx.fillRect(4, sy0, 70, 16); gx.fillStyle = '#ff3b3b'; gx.fillText('SCORE ' + score, 8, sy0 + 12);
+  gx.fillStyle = '#000'; gx.fillRect(4, sy0 + 19, 47, 16); for (let i = 0; i < 6; i++) { gx.fillStyle = i < ammo ? '#e8c050' : '#3a3e44'; gx.fillRect(7 + i * 7, sy0 + 21, 5, 12); }
+  gx.textAlign = 'center'; pops = pops.filter(q => now - q.t < 900); pops.forEach(q => { const a = (now - q.t) / 900; gx.globalAlpha = 1 - a; gx.fillStyle = '#000'; gx.fillText(q.txt, q.x * GW + 1, q.y * GH - a * 14 + 1); gx.fillStyle = '#ffe14a'; gx.fillText(q.txt, q.x * GW, q.y * GH - a * 14); }); gx.globalAlpha = 1;
+  if (!live && now % 4000 < 2600) { const iy = Math.round(GH * .27); gx.fillStyle = 'rgba(0,0,0,.65)'; gx.fillRect(GW / 2 - 104, iy, 208, 30); gx.fillStyle = '#fff'; gx.font = 'bold 9px Tahoma, sans-serif'; gx.fillText('hold both hands together like a gun', GW / 2, iy + 12); gx.fillText('tap pointer fingers = shoot · thumbs = reload', GW / 2, iy + 24); } }
+function updateRange(now, dt) { const was = inRange; inRange = to.x >= RANGE_X;
+  if (inRange !== was) { gunC.style.display = inRange ? 'block' : 'none'; document.getElementById('note').textContent = inRange ? 'shooting range: hands like a gun (or tap / Space, R to reload)' : 'connected to FaceMe World'; if (inRange) ensureCamera(); }
+  scene.fog.far += ((inRange ? 40 : 22) - scene.fog.far) * Math.min(1, dt * 2);
+  targets.forEach(t => { if (t.state === 'down' && now > t.back) { t.state = 'up'; t.paint(); } t.up += ((t.state === 'up' ? 1 : 0) - t.up) * Math.min(1, dt * 9); t.pivot.rotation.z = -(1 - t.up) * Math.PI / 2; });
+  if (inRange) { gunGesture(now); drawGun(now); } }
+// ---------- head-tilt walking (optional) ----------
+let headWalk = false, headBase = null, headCal = [], headNext = 0;
+const headBtn = document.getElementById('headBtn');
+headBtn.addEventListener('click', async () => { if (!headWalk && !(await ensureCamera())) return; headWalk = !headWalk; headBase = null; headCal = []; headBtn.textContent = 'Head walk: ' + (headWalk ? 'On' : 'Off'); headBtn.classList.toggle('on', headWalk);
+  document.getElementById('note').textContent = headWalk ? 'hold still… then tilt: left/right to turn, nod down to walk, tip back to step back' : 'head walk off'; });
+addEventListener('keydown', e => { if (e.key.toLowerCase() === 't') headBtn.click(); });
+function headPose(L) { const ey = (L[33].y + L[263].y) / 2; return { roll: Math.atan2(L[33].y - L[263].y, (L[33].x - L[263].x) * FA), pitch: (L[1].y - ey) / Math.max(1e-3, L[152].y - ey) }; }
+function headTick(now) { if (!headWalk || !lastL || now - seenAt > 300) return; const p = headPose(lastL);
+  if (!headBase) { headCal.push(p); if (headCal.length > 12) { headBase = { roll: headCal.reduce((a, q) => a + q.roll, 0) / headCal.length, pitch: headCal.reduce((a, q) => a + q.pitch, 0) / headCal.length }; document.getElementById('note').textContent = 'head walk on: tilt to turn, nod down to walk, tip back to step back'; } return; }
+  if (now < headNext || tw < 1) return; const r = p.roll - headBase.roll, pt = p.pitch - headBase.pitch;
+  if (r > .26) { move('R'); headNext = now + 650; } else if (r < -.26) { move('L'); headNext = now + 650; }
+  else if (pt > .07) { move('F'); headNext = now + 260; } else if (pt < -.07) { move('B'); headNext = now + 400; } }
 let hb = null, ft = 1 / 60, fc = 0, seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
@@ -581,6 +659,7 @@ function frame(now) {
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
   if (micAn) { audioFeat(micAn, myA); micLevel = myA.lvl; }
   if (lastL && mode === 'hidden') myEx = exprOf(lastL, FA, myExS, micAn ? myA : null);
+  updateRange(now, dt); headTick(now);
   near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = players.size + 1;
   document.getElementById('sNear').textContent = near;
   drawText(tcx, liveText, Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, 1); typeTex.needsUpdate = true;
