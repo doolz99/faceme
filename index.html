@@ -140,6 +140,27 @@ button:disabled{cursor:default;opacity:.55}
 .cvc .cloud span{font-family:Anton,Impact,sans-serif;margin:0 5px;display:inline-block}
 .cvc .ft{display:flex;gap:8px;padding:12px 14px;background:#eef4f9;border-top:1px solid #dbe5ee}
 .cvc .ft .gbtn{height:52px;font-size:15px}
+
+/* the door under the app */
+#doorway{margin-top:55vh}
+.dw-fade{height:70vh;background:linear-gradient(rgba(60,64,70,0),#3c4046)}
+.dw-room{position:relative;height:100vh;min-height:520px;background:#3c4046;overflow:hidden;display:flex;flex-direction:column;transform-origin:50% 58%;transition:transform 1.1s cubic-bezier(.6,0,.9,.4)}
+.dw-wall{flex:0 0 58%;position:relative;background:#e6e6e2 repeating-linear-gradient(90deg,transparent 0 158px,#2a2d31 158px 160px);border-bottom:2px solid #2a2d31;margin-top:18vh}
+.dw-floor{flex:1;position:relative;overflow:hidden;background:#8d9298;perspective:260px}
+.dw-lines{position:absolute;inset:0;width:100%;height:100%}.dw-lines line{vector-effect:non-scaling-stroke}
+.dw-spill{position:absolute;left:50%;top:-30px;width:300px;height:170px;transform:translateX(-30%);background:radial-gradient(closest-side,rgba(92,255,122,.5),rgba(92,255,122,.12) 60%,transparent);animation:dwPulse 2.6s ease-in-out infinite;pointer-events:none}
+.dw-door{position:absolute;left:50%;bottom:0;width:118px;height:min(230px,78%);transform:translateX(-50%);perspective:600px;border:4px solid #2a2d31;border-bottom:0;background:#0d0f12;display:block;-webkit-tap-highlight-color:transparent}
+.dw-in{position:absolute;inset:0;overflow:hidden}
+.dw-glow{position:absolute;inset:-40%;background:radial-gradient(closest-side,#9dffb8,#5cff7a 30%,rgba(92,255,122,.25) 60%,transparent);animation:dwPulse 2.6s ease-in-out infinite}
+.dw-leaf{position:absolute;inset:0;background:#d6d7d2;border-right:2px solid #2a2d31;transform-origin:0 50%;transform:rotateY(-46deg);transition:transform .7s cubic-bezier(.3,.7,.3,1);box-shadow:inset -10px 0 0 rgba(0,0,0,.08)}
+.dw-knob{position:absolute;right:12px;top:52%;width:10px;height:10px;background:#2a2d31}
+.dw-door:hover .dw-leaf{transform:rotateY(-60deg)}
+.dw-flash{position:absolute;inset:0;background:#0d0f12;opacity:0;pointer-events:none;transition:opacity .5s .7s}
+#doorway.open .dw-leaf{transform:rotateY(-112deg)}
+#doorway.open .dw-room{transform:scale(7)}
+#doorway.open .dw-flash{opacity:1}
+@keyframes dwPulse{50%{opacity:.7}}
+@media (prefers-reduced-motion:reduce){.dw-glow{animation:none}.dw-room,.dw-leaf{transition:none}}
 </style>
 </head>
 <body>
@@ -231,6 +252,21 @@ button:disabled{cursor:default;opacity:.55}
   </div>
   <input type="file" id="evFile" accept="image/*" hidden>
 </div>
+
+<!-- scroll past the app: a door into FaceMe World -->
+<section id="doorway" aria-label="A door at the bottom of the page">
+  <div class="dw-fade"></div>
+  <div class="dw-room" id="dwRoom">
+    <div class="dw-wall">
+      <a class="dw-door" id="dwDoor" href="world/" aria-label="Open the door into FaceMe World">
+        <span class="dw-in"><span class="dw-glow"></span></span>
+        <span class="dw-leaf"><i class="dw-knob"></i></span>
+      </a>
+    </div>
+    <div class="dw-floor"><svg class="dw-lines" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true"><g stroke="#5b6067" stroke-width="2" vector-effect="non-scaling-stroke"><line x1="20" y1="0" x2="-2620" y2="400"/><line x1="60" y1="0" x2="-2360" y2="400"/><line x1="100" y1="0" x2="-2100" y2="400"/><line x1="140" y1="0" x2="-1840" y2="400"/><line x1="180" y1="0" x2="-1580" y2="400"/><line x1="220" y1="0" x2="-1320" y2="400"/><line x1="260" y1="0" x2="-1060" y2="400"/><line x1="300" y1="0" x2="-800" y2="400"/><line x1="340" y1="0" x2="-540" y2="400"/><line x1="380" y1="0" x2="-280" y2="400"/><line x1="420" y1="0" x2="-20" y2="400"/><line x1="460" y1="0" x2="240" y2="400"/><line x1="500" y1="0" x2="500" y2="400"/><line x1="540" y1="0" x2="760" y2="400"/><line x1="580" y1="0" x2="1020" y2="400"/><line x1="620" y1="0" x2="1280" y2="400"/><line x1="660" y1="0" x2="1540" y2="400"/><line x1="700" y1="0" x2="1800" y2="400"/><line x1="740" y1="0" x2="2060" y2="400"/><line x1="780" y1="0" x2="2320" y2="400"/><line x1="820" y1="0" x2="2580" y2="400"/><line x1="860" y1="0" x2="2840" y2="400"/><line x1="900" y1="0" x2="3100" y2="400"/><line x1="940" y1="0" x2="3360" y2="400"/><line x1="980" y1="0" x2="3620" y2="400"/><line x1="0" y1="3.1" x2="1000" y2="3.1"/><line x1="0" y1="11.4" x2="1000" y2="11.4"/><line x1="0" y1="24.7" x2="1000" y2="24.7"/><line x1="0" y1="42.6" x2="1000" y2="42.6"/><line x1="0" y1="65.1" x2="1000" y2="65.1"/><line x1="0" y1="92.1" x2="1000" y2="92.1"/><line x1="0" y1="123.4" x2="1000" y2="123.4"/><line x1="0" y1="159.0" x2="1000" y2="159.0"/><line x1="0" y1="198.9" x2="1000" y2="198.9"/><line x1="0" y1="243.0" x2="1000" y2="243.0"/><line x1="0" y1="291.2" x2="1000" y2="291.2"/><line x1="0" y1="343.6" x2="1000" y2="343.6"/><line x1="0" y1="400.0" x2="1000" y2="400.0"/></g></svg><span class="dw-spill"></span></div>
+    <div class="dw-flash" id="dwFlash"></div>
+  </div>
+</section>
 
 <script src="vendor/webm-muxer.js"></script>
 <video id="cam" class="offscreen" autoplay playsinline muted></video>
@@ -2487,6 +2523,11 @@ startCamera();
 
 
 })();
+
+// the door at the bottom: swing it open, get pulled through, land in the world
+document.getElementById('dwDoor').addEventListener('click', e => { e.preventDefault(); const dw = document.getElementById('doorway');
+  if (dw.classList.contains('open')) return; dw.classList.add('open'); setTimeout(() => { location.href = 'world/'; }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 50 : 1300); });
+addEventListener('pageshow', e => { if (e.persisted) document.getElementById('doorway').classList.remove('open'); });
 </script>
 </body>
 </html>
