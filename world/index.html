@@ -27,11 +27,12 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 .body{padding:14px 14px 12px;display:flex;flex-direction:column;gap:12px}
 .btn{font:inherit;color:#000;min-width:88px;height:30px;align-self:center}
 .btn:focus{outline:1px dotted #000;outline-offset:-5px}
+.modeB.on{border-color:#404040 #fff #fff #404040;box-shadow:inset 1px 1px #808080;background:#d4d4d4;font-weight:700}
 </style>
 </head>
 <body>
 <canvas id="gl"></canvas>
-<div id="bar" class="out"><div id="note" class="in">FaceMe World · prototype · the masks are all you for now</div><button id="modeBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000;font-weight:700">Orb ▸</button><button id="micBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Mic: off</button><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button></div>
+<div id="bar" class="out"><div id="note" class="in">FaceMe World · prototype · the masks are all you for now</div><div role="group" aria-label="Mode" style="display:flex;gap:2px"><button class="out modeB" data-m="orb" style="font:inherit;height:20px;padding:0 8px;color:#000">Orb</button><button class="out modeB" data-m="hidden" style="font:inherit;height:20px;padding:0 8px;color:#000">Hidden</button><button class="out modeB" data-m="face" style="font:inherit;height:20px;padding:0 8px;color:#000">Face</button></div><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button></div>
 <div id="pad">
   <button class="up out" id="bF" aria-label="Step forward">▲</button>
   <button class="out" id="bL" aria-label="Turn left">◀</button>
@@ -48,7 +49,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
   <div class="title"><span>FACEME_WORLD.EXE</span><span class="x out">✕</span></div>
   <div class="body">
     <div style="display:flex;gap:12px;align-items:flex-start"><svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="4" width="28" height="22" fill="#000080"/><rect x="5" y="7" width="22" height="16" fill="#3cff5a"/><rect x="10" y="12" width="4" height="4" fill="#000"/><rect x="18" y="12" width="4" height="4" fill="#000"/><rect x="11" y="18" width="10" height="2" fill="#000"/><rect x="12" y="26" width="8" height="3" fill="#808080"/></svg>
-    <div>Welcome to <b>FaceMe World</b>.<br><br>You start as a floating orb that types.<br>Press <b>Orb ▸</b> to show more: a hidden mask, then your face.<br><br>Walk with the arrows, WASD or swipes.</div></div>
+    <div>Welcome to <b>FaceMe World</b>.<br><br>You start as a floating orb that types.<br>Use <b>Orb</b> / <b>Hidden</b> / <b>Face</b> up top to choose how much you show.<br>Your mic is on: use headphones.<br><br>Walk with the arrows, WASD or swipes.</div></div>
     <button id="go" class="btn out">Enter</button>
     <div id="err" style="color:#a00"></div>
   </div></div></div>
@@ -293,7 +294,7 @@ async function startTracking() {
   } catch (e) { mainThreadTracking('no worker'); }
 }
 // ================= multiplayer (peer-to-peer, no server) =================
-const ROOM = (new URLSearchParams(location.search).get('room') || 'lobby').slice(0, 40);
+const ROOM = 'faceme-world';
 const players = new Map(); let room = null, sendSt = null, sendSay = null, sendFace = null, sendTex = null, sendHand = null, micStream = null, actx = null;
 function makeRemote(id) {
   const geo = new T.BufferGeometry(), pa = new Float32Array(N * 3), ua = new Float32Array(N * 2);
@@ -322,7 +323,7 @@ function packHands(list) { const out = new Uint8Array(1 + list.length * 63); out
 function unpackHands(buf) { const u = new Uint8Array(buf), n = u[0], out = []; for (let k = 0; k < n; k++) { const H = []; for (let i = 0; i < 21; i++) { const o = 1 + k * 63 + i * 3; H.push({ x: u[o] / 255, y: u[o + 1] / 255, z: u[o + 2] / 255 * .6 - .3 }); } out.push(H); } return out; }
 async function joinWorld() {
   try { const { joinRoom } = await import(new URL('../vendor/trystero.mjs', location.href).href);
-    room = joinRoom({ appId: 'faceme-world-v1' }, ROOM);
+    room = joinRoom({ appId: 'faceme-world-v1' }, ROOM); if (micStream) room.addStream(micStream);
     const st = room.makeAction('st'), say = room.makeAction('say'), fc = room.makeAction('fc'), tx = room.makeAction('tx'), hd = room.makeAction('hd');
     sendSt = d => st.send(d); sendSay = d => say.send(d); sendFace = d => fc.send(d); sendTex = d => tx.send(d); sendHand = d => hd.send(d);
     st.onMessage((d, { peerId: userId }) => { const P = getP(userId); if (d.x !== P.st.x || d.z !== P.st.z) { P.fx = P.cx; P.fz = P.cz; P.mt = 0; } Object.assign(P.st, d); });
@@ -335,7 +336,7 @@ async function joinWorld() {
     room.onPeerJoin(({ peerId: id }) => { getP(id); netTick(performance.now(), true); if (micStream) room.addStream(micStream, { target: id }); });
     room.onPeerLeave(({ peerId: id }) => dropRemote(id));
     room.onPeerStream((stream, { peerId: id }) => attachVoice(getP(id), stream));
-    document.getElementById('note').textContent = 'room "' + ROOM + '" · share this page link (with ?room=' + ROOM + ') to bring a friend';
+    document.getElementById('note').textContent = 'connected to FaceMe World';
   } catch (e) { console.error(e); document.getElementById('note').textContent = 'multiplayer failed to start: ' + e.message; }
 }
 let lastSt = 0, lastFace = 0, lastTx = 0, lastHand = 0, lastStKey = '';
@@ -350,11 +351,9 @@ function attachVoice(P, stream) { if (!actx) actx = new (window.AudioContext || 
   const el = new Audio(); el.srcObject = stream; el.muted = true; el.play().catch(() => {}); // keeps the stream flowing in Chrome
   const src = actx.createMediaStreamSource(stream), gain = actx.createGain(), pan = actx.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'linear'; pan.refDistance = 1; pan.maxDistance = 100; pan.rolloffFactor = 0;
   src.connect(gain).connect(pan).connect(actx.destination); gain.gain.value = 0; P.audio = { el, src, gain, pan }; }
-document.getElementById('micBtn').addEventListener('click', async () => { const b = document.getElementById('micBtn');
-  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
-  if (micStream) { micStream.getAudioTracks().forEach(t => t.enabled = !t.enabled); b.textContent = 'Mic: ' + (micStream.getAudioTracks()[0].enabled ? 'on' : 'off'); return; }
-  try { micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); if (room) room.addStream(micStream); b.textContent = 'Mic: on'; }
-  catch (e) { b.textContent = 'Mic: blocked'; } });
+async function startMic() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
+  try { micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); if (room) room.addStream(micStream); }
+  catch (e) { document.getElementById('note').textContent = 'mic blocked: others can\'t hear you (allow the mic and reload)'; } }
 function updatePlayers(now, dt) { let near = 0;
   if (actx) { const L = actx.listener, fwd = [Math.sin(-cam.rotation.y) * -1, 0, -Math.cos(cam.rotation.y)]; if (L.positionX) { L.positionX.value = cam.position.x; L.positionY.value = cam.position.y; L.positionZ.value = cam.position.z; L.forwardX.value = -Math.sin(cam.rotation.y); L.forwardY.value = 0; L.forwardZ.value = -Math.cos(cam.rotation.y); L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; } }
   players.forEach(P => { P.mt = Math.min(1, (P.mt ?? 1) + dt / .25); const k = P.mt * P.mt * (3 - 2 * P.mt); P.cx = P.fx + (P.st.x - P.fx) * k; P.cz = P.fz + (P.st.z - P.fz) * k;
@@ -451,13 +450,13 @@ sayIn.addEventListener('keydown', e => e.stopPropagation());
 let camOn = false;
 async function ensureCamera() { if (camOn) return true; try { vid.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false }); await vid.play(); camOn = true; startTracking(); startHands(); return true; }
   catch (e) { document.getElementById('note').textContent = 'camera unavailable (' + e.name + '): staying an orb'; return false; } }
-const MODES = ['orb', 'hidden', 'face'], LABEL = { orb: 'Orb ▸', hidden: 'Hidden ▸', face: 'Face ▸' };
-document.getElementById('modeBtn').addEventListener('click', async () => { const next = MODES[(MODES.indexOf(mode) + 1) % 3];
+const modeBtns = [...document.querySelectorAll('.modeB')], markMode = () => modeBtns.forEach(b => b.classList.toggle('on', b.dataset.m === mode)); markMode();
+modeBtns.forEach(b => b.addEventListener('click', async () => { const next = b.dataset.m; if (next === mode) return;
   if (next !== 'orb' && !(await ensureCamera())) return;
-  if (next === 'face' && mode === 'hidden') revealT = performance.now();
-  mode = next; document.getElementById('modeBtn').textContent = LABEL[mode]; });
+  if (next === 'face') revealT = performance.now();
+  mode = next; markMode(); }));
 document.getElementById('go').addEventListener('click', async () => {
-  document.getElementById('msg').style.display = 'none'; requestAnimationFrame(frame); document.getElementById('note').textContent = 'joining…'; joinWorld(); });
+  document.getElementById('msg').style.display = 'none'; requestAnimationFrame(frame); document.getElementById('note').textContent = 'joining…'; startMic(); joinWorld(); });
 
 </script>
 </body>
