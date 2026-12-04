@@ -11,7 +11,8 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 .in{border:2px solid;border-color:#808080 #fff #fff #808080;box-shadow:inset 1px 1px #404040}
 #gl{position:fixed;inset:0;width:100%;display:block;image-rendering:pixelated}
 #bar{position:fixed;top:0;left:0;right:0;height:26px;display:flex;align-items:center;gap:6px;padding:0 4px;box-sizing:border-box;z-index:2}
-#note{flex:1;padding:2px 6px;background:#c0c0c0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#note{position:fixed;top:30px;left:4px;max-width:calc(100vw - 8px);box-sizing:border-box;padding:2px 6px;background:#c0c0c0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2}
+#bar{justify-content:flex-end;overflow-x:auto}
 #hud{position:fixed;left:0;right:0;bottom:0;height:116px;display:flex;align-items:center;justify-content:center;gap:14px;box-sizing:border-box}
 #hud .stat{width:84px;display:flex;flex-direction:column;align-items:center;gap:4px}
 #hud .lcd{width:78px;height:44px;background:#000;display:flex;align-items:center;justify-content:center;font-family:VT323,monospace;font-size:40px;color:#ff2020;text-shadow:0 0 6px #ff2020}
@@ -27,12 +28,13 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 .body{padding:14px 14px 12px;display:flex;flex-direction:column;gap:12px}
 .btn{font:inherit;color:#000;min-width:88px;height:30px;align-self:center}
 .btn:focus{outline:1px dotted #000;outline-offset:-5px}
-.modeB.on{border-color:#404040 #fff #fff #404040;box-shadow:inset 1px 1px #808080;background:#d4d4d4;font-weight:700}
+.modeB.on,#voiceBtn.on{border-color:#404040 #fff #fff #404040;box-shadow:inset 1px 1px #808080;background:#d4d4d4;font-weight:700}
 </style>
 </head>
 <body>
 <canvas id="gl"></canvas>
-<div id="bar" class="out"><div id="note" class="in">FaceMe World · prototype · the masks are all you for now</div><div role="group" aria-label="Mode" style="display:flex;gap:2px"><button class="out modeB" data-m="orb" style="font:inherit;height:20px;padding:0 8px;color:#000">Orb</button><button class="out modeB" data-m="hidden" style="font:inherit;height:20px;padding:0 8px;color:#000">Hidden</button><button class="out modeB" data-m="face" style="font:inherit;height:20px;padding:0 8px;color:#000">Face</button></div><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button></div>
+<div id="note" class="in">FaceMe World</div>
+<div id="bar" class="out"><div role="group" aria-label="Mode" style="display:flex;gap:2px"><button class="out modeB" data-m="orb" style="font:inherit;height:20px;padding:0 8px;color:#000">Orb</button><button class="out modeB" data-m="hidden" style="font:inherit;height:20px;padding:0 8px;color:#000">Hidden</button><button class="out modeB" data-m="face" style="font:inherit;height:20px;padding:0 8px;color:#000">Face</button></div><button id="voiceBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Voice: Real</button><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button></div>
 <div id="pad">
   <button class="up out" id="bF" aria-label="Step forward">▲</button>
   <button class="out" id="bL" aria-label="Turn left">◀</button>
@@ -78,11 +80,12 @@ const cellPos = (x, z) => new T.Vector3(x * C, 0, z * C);
 const cvs = document.getElementById('gl');
 const R = new T.WebGLRenderer({ canvas: cvs, antialias: false, powerPreference: 'low-power' });
 let pr = Math.min(1, devicePixelRatio); R.setPixelRatio(pr);
-const scene = new T.Scene(); scene.background = new T.Color(0x000000); scene.fog = new T.Fog(0x000000, 3, 15);
+const scene = new T.Scene(); scene.background = new T.Color(0x3c4046); scene.fog = new T.Fog(0x3c4046, 6, 22);
 const cam = new T.PerspectiveCamera(70, 1, .05, 60);
-const LINE = 0x7dffa0;
-const wallFill = new T.MeshStandardMaterial({ color: 0x1a1d1b, roughness: .95, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-const amb = new T.AmbientLight(0x0c1a10, .5); scene.add(amb);
+const LINE = 0x2a2d31;
+const wallFill = new T.MeshStandardMaterial({ color: 0xe6e6e2, roughness: .8, metalness: 0, flatShading: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+const amb = new T.AmbientLight(0xffffff, .55); scene.add(amb);
+const sun = new T.DirectionalLight(0xffffff, 1.4); sun.position.set(3, 8, 5); scene.add(sun); const sun2 = new T.DirectionalLight(0xbfcfff, .5); sun2.position.set(-6, 4, -3); scene.add(sun2);
 const edgeMat = new T.LineBasicMaterial({ color: LINE, fog: true });
 const boxG = new T.BoxGeometry(C, WH, C), boxE = new T.EdgesGeometry(boxG);
 { const cells = []; for (let z = 0; z < MAP.length; z++) for (let x = 0; x < MAP[z].length; x++) if (isWall(x, z)) cells.push(cellPos(x, z));
@@ -91,11 +94,11 @@ const boxG = new T.BoxGeometry(C, WH, C), boxE = new T.EdgesGeometry(boxG);
   inst.frustumCulled = false; scene.add(inst); const lg = new T.BufferGeometry(); lg.setAttribute('position', new T.BufferAttribute(lines, 3)); const ls = new T.LineSegments(lg, edgeMat); ls.frustumCulled = false; scene.add(ls); }
 // floor grid
 const W = MAP[0].length, H = MAP.length;
-const grid = new T.GridHelper(Math.max(W, H) * C, Math.max(W, H), 0x2f6a40, 0x1a3a24);
+const grid = new T.GridHelper(Math.max(W, H) * C, Math.max(W, H) * 2, 0x23262a, 0x5b6067);
 grid.position.set((W - 1) * C / 2, 0.001, (H - 1) * C / 2); grid.material.fog = true; scene.add(grid);
-const ceil = grid.clone(); ceil.position.y = WH - .005; scene.add(ceil);
-const floorMat = new T.MeshStandardMaterial({ color: 0x16181a, roughness: 1 }); const floorM = new T.Mesh(new T.PlaneGeometry(W * C, H * C), floorMat); floorM.rotation.x = -Math.PI / 2; floorM.position.set((W - 1) * C / 2, -.02, (H - 1) * C / 2); scene.add(floorM);
-const ceilM = floorM.clone(); ceilM.rotation.x = Math.PI / 2; ceilM.position.y = WH + .02; scene.add(ceilM);
+
+const floorMat = new T.MeshStandardMaterial({ color: 0x8d9298, roughness: 1, flatShading: true }); const floorM = new T.Mesh(new T.PlaneGeometry(W * C, H * C), floorMat); floorM.rotation.x = -Math.PI / 2; floorM.position.set((W - 1) * C / 2, -.02, (H - 1) * C / 2); scene.add(floorM);
+
 
 // ---------- player (grid step) ----------
 let px = 2 + (Math.random() * 5 | 0), pz = 6, dir = 0; // 0=N(-z) 1=E 2=S 3=W
@@ -151,7 +154,7 @@ function makeMask() { const g = new T.Group(); const m = new T.Mesh(maskGeo, mas
   const hm = new T.Mesh(hiddenGeo, hiddenMat); hm.frustumCulled = false; g.add(hm); hm.visible = false; g.userData.hiddenMesh = hm;
   g.userData.face = [m, bk, w]; g.userData.faceMesh = m; [m, bk, w].forEach(x => x.visible = false);
   const orb = new T.Sprite(orbMat), core = new T.Sprite(orbCoreMat); orb.scale.setScalar(1.2); core.scale.setScalar(.35); g.add(orb, core); g.userData.orb = [orb, core];
-  const ty = new T.Sprite(typeMat); ty.position.set(0, .85, 0); ty.scale.set(2.4, .6, 1); g.add(ty); g.userData.type = ty;
+  const ty = new T.Sprite(typeMat); ty.position.set(0, .85, 0); ty.scale.set(3.6, .9, 1); g.add(ty); g.userData.type = ty;
   const said = [0, 1, 2].map(() => { const sp = new T.Sprite(new T.SpriteMaterial({ map: lineTexs[0], transparent: true, depthWrite: false, fog: false })); sp.visible = false; g.add(sp); return sp; }); g.userData.said = said;
   const h = new T.Sprite(haloMat); h.position.set(0, .05, -.3); h.scale.setScalar(1.4); h.renderOrder = -1; g.add(h); g.userData.halo = h;
   const l = new T.PointLight(0x46ff5a, 0, 6, 1.4); l.position.set(0, .05, -.5); g.add(l); g.userData.light = l; attachHands(g); return g; }
@@ -191,9 +194,9 @@ const typeC = document.createElement('canvas'); typeC.width = 512; typeC.height 
 const typeMat = new T.SpriteMaterial({ map: typeTex, transparent: true, depthWrite: false, fog: false });
 const lineTexs = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 512; c.height = 128; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.userData = { c }; return t; });
 let mode = 'orb', liveText = '', saidLines = [], lineSlot = 0, revealT = -1e9;
-function drawText(x, txt, cursor, alpha) { x.clearRect(0, 0, 512, 128); if (!txt && !cursor) return; x.font = '30px Tahoma, "MS Sans Serif", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  let t = txt; while (x.measureText(t).width > 480 && t.length > 1) t = t.slice(1); if (t !== txt) t = '…' + t.slice(1);
-  const out = t + (cursor ? '▌' : ''); x.lineWidth = 6; x.strokeStyle = 'rgba(0,0,0,.85)'; x.globalAlpha = alpha; x.strokeText(out, 256, 64); x.fillStyle = '#d8ffe0'; x.fillText(out, 256, 64); x.globalAlpha = 1; }
+function drawText(x, txt, cursor, alpha) { x.clearRect(0, 0, 512, 128); if (!txt && !cursor) return; x.font = 'bold 44px Tahoma, "MS Sans Serif", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  let t = txt; while (x.measureText(t).width > 490 && t.length > 1) t = t.slice(1); if (t !== txt) t = '…' + t.slice(1);
+  const out = t + (cursor ? '▌' : ''); x.lineWidth = 8; x.strokeStyle = 'rgba(0,0,0,.9)'; x.globalAlpha = alpha; x.strokeText(out, 256, 64); x.fillStyle = '#d8ffe0'; x.fillText(out, 256, 64); x.globalAlpha = 1; }
 function sendLine(txt) { if (!txt.trim()) return; const tx = lineTexs[lineSlot]; drawText(tx.userData.c.getContext('2d'), txt, false, 1); tx.needsUpdate = true; saidLines.push({ slot: lineSlot, t0: performance.now() }); lineSlot = (lineSlot + 1) % 3; if (saidLines.length > 3) saidLines.shift(); }
 // ---------- hands: only tracked hard while they're in shot ----------
 const HAND_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -309,8 +312,8 @@ function makeRemote(id) {
   const halo = new T.Sprite(haloMat); halo.position.set(0, .05, -.3); halo.scale.setScalar(1.3); g.add(halo);
   const light = new T.PointLight(0x46ff5a, 1.5, 6, 1.4); light.position.set(0, .05, -.5); g.add(light);
   const ty = document.createElement('canvas'); ty.width = 512; ty.height = 128; const tyTex = new T.CanvasTexture(ty); tyTex.colorSpace = T.SRGBColorSpace;
-  const tySp = new T.Sprite(new T.SpriteMaterial({ map: tyTex, transparent: true, depthWrite: false, fog: false })); tySp.scale.set(2.4, .6, 1); g.add(tySp);
-  const said = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 512; c.height = 128; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const sp = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); sp.scale.set(2.4, .6, 1); sp.visible = false; g.add(sp); return { c, t, sp, t0: -1e9 }; });
+  const tySp = new T.Sprite(new T.SpriteMaterial({ map: tyTex, transparent: true, depthWrite: false, fog: false })); tySp.scale.set(3.6, .9, 1); g.add(tySp);
+  const said = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 512; c.height = 128; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const sp = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); sp.scale.set(3.6, .9, 1); sp.visible = false; g.add(sp); return { c, t, sp, t0: -1e9 }; });
   const hg = [makeHandGeos(), makeHandGeos()], hm = hg.map(h => { const m = new T.Mesh(h.g, gloveMat); m.frustumCulled = false; m.visible = false; g.add(m); return m; });
   const P = { id, g, geo, pa, ua, hgeo, face, back, hid, orb, core, halo, light, tc, tcxx, ttex, ty, tyTex, tySp, said, saidSlot: 0, hg, hm, st: { x: 4, z: 4, dir: 0, mode: 'orb', type: '' }, fx: 4, fz: 4, cx: 4, cz: 4, L: null, xf: null, faceAt: 0, hands: [], handAt: 0, lastType: null, audio: null };
   P.cx = P.st.x; P.cz = P.st.z; g.scale.setScalar(.55); players.set(id, P); return P; }
@@ -351,8 +354,28 @@ function attachVoice(P, stream) { if (!actx) actx = new (window.AudioContext || 
   const el = new Audio(); el.srcObject = stream; el.muted = true; el.play().catch(() => {}); // keeps the stream flowing in Chrome
   const src = actx.createMediaStreamSource(stream), gain = actx.createGain(), pan = actx.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'linear'; pan.refDistance = 1; pan.maxDistance = 100; pan.rolloffFactor = 0;
   src.connect(gain).connect(pan).connect(actx.destination); gain.gain.value = 0; P.audio = { el, src, gain, pan }; }
+const PS_SRC = `class PS extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'ratio',defaultValue:1,minValue:.3,maxValue:3}]}
+constructor(){super();this.N=8192;this.b=new Float32Array(this.N);this.w=0;this.L=1536;this.p=0}
+process(I,O,P){const i=I[0]&&I[0][0],o=O[0][0];if(!i){o.fill(0);return true}const N=this.N,L=this.L,b=this.b,rp=P.ratio;
+for(let n=0;n<i.length;n++){b[this.w]=i[n];const r=rp.length>1?rp[n]:rp[0];const d1=this.p+2,d2=(this.p+L/2)%L+2;
+const rd=d=>{let q=this.w-d;while(q<0)q+=N;const k=q|0,f=q-k;return b[k%N]*(1-f)+b[(k+1)%N]*f};
+const s1=Math.sin(Math.PI*this.p/L),s2=Math.sin(Math.PI*((this.p+L/2)%L)/L);o[n]=rd(d1)*s1*s1+rd(d2)*s2*s2;
+this.p+=1-r;if(this.p<0)this.p+=L;if(this.p>=L)this.p-=L;this.w=(this.w+1)%N}return true}}registerProcessor('fm-ps',PS);`;
+let voiceMasked = false, dryG = null, wetG = null;
+async function buildVoiceChain(raw) { const ac = actx, src = ac.createMediaStreamSource(raw), dest = ac.createMediaStreamDestination(), R = Math.random;
+  dryG = ac.createGain(); wetG = ac.createGain(); dryG.gain.value = 1; wetG.gain.value = 0; src.connect(dryG).connect(dest);
+  let tail = src;
+  try { const u = URL.createObjectURL(new Blob([PS_SRC], { type: 'text/javascript' })); await ac.audioWorklet.addModule(u);
+    const ps = new AudioWorkletNode(ac, 'fm-ps'), ratio = R() < .5 ? .58 + R() * .18 : 1.34 + R() * .26; ps.parameters.get('ratio').value = ratio; src.connect(ps); tail = ps;
+    if (R() < .4) { const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 3.5 + R() * 4; lg.gain.value = ratio * (.03 + R() * .04); l.connect(lg).connect(ps.parameters.get('ratio')); l.start(); } } catch (e) { console.warn('pitch shift unavailable', e); }
+  const pk = ac.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 700 + R() * 1800; pk.Q.value = 1.4 + R() * 2; pk.gain.value = 6 + R() * 6; tail.connect(pk); tail = pk;
+  const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2800 + R() * 1500; tail.connect(lp); tail = lp;
+  if (R() < .4) { const rm = ac.createGain(), o = ac.createOscillator(), og = ac.createGain(), depth = .35 + R() * .35; rm.gain.value = 1 - depth; o.frequency.value = 30 + R() * 50; og.gain.value = depth; o.connect(og).connect(rm.gain); o.start(); tail.connect(rm); tail = rm; }
+  tail.connect(wetG).connect(dest); return dest.stream; }
+document.getElementById('voiceBtn').addEventListener('click', () => { voiceMasked = !voiceMasked; const b = document.getElementById('voiceBtn'); b.textContent = 'Voice: ' + (voiceMasked ? 'Masked' : 'Real'); b.classList.toggle('on', voiceMasked);
+  if (dryG) { const t = actx.currentTime; dryG.gain.setTargetAtTime(voiceMasked ? 0 : 1, t, .02); wetG.gain.setTargetAtTime(voiceMasked ? 1 : 0, t, .02); } });
 async function startMic() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
-  try { micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); if (room) room.addStream(micStream); }
+  try { const raw = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); micStream = await buildVoiceChain(raw); if (room) room.addStream(micStream); }
   catch (e) { document.getElementById('note').textContent = 'mic blocked: others can\'t hear you (allow the mic and reload)'; } }
 function updatePlayers(now, dt) { let near = 0;
   if (actx) { const L = actx.listener, fwd = [Math.sin(-cam.rotation.y) * -1, 0, -Math.cos(cam.rotation.y)]; if (L.positionX) { L.positionX.value = cam.position.x; L.positionY.value = cam.position.y; L.positionZ.value = cam.position.z; L.forwardX.value = -Math.sin(cam.rotation.y); L.forwardY.value = 0; L.forwardZ.value = -Math.cos(cam.rotation.y); L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; } }
@@ -408,9 +431,9 @@ function frame(now) {
   // the screen is the light: a dark face pushes the world's palette bright so the screen lights you up
   const want = Math.max(0, Math.min(1, (gain - 1.7) / 2.0)); lightK += (want - lightK) * Math.min(1, dt * 1.5);
   const mix = (a, b) => new T.Color(a).lerp(new T.Color(b), lightK);
-  scene.background.copy(mix(0x000000, 0xf4f7f2)); scene.fog.color.copy(scene.background);
-  wallFill.color.copy(mix(0x1a1d1b, 0xffffff)); floorMat.color.copy(mix(0x16181a, 0xf0f2ee)); edgeMat.color.copy(mix(LINE, 0x1d6a35));
-  amb.color.copy(mix(0x0c1a10, 0xffffff)); amb.intensity = .5 + lightK * 2.4;
+  scene.background.copy(mix(0x3c4046, 0xf4f7f2)); scene.fog.color.copy(scene.background);
+  wallFill.color.copy(mix(0xe6e6e2, 0xffffff)); floorMat.color.copy(mix(0x8d9298, 0xf0f2ee)); edgeMat.color.copy(mix(LINE, 0x55595f));
+  amb.intensity = .55 + lightK * 1.6;
   if ((expN & 15) === 0) document.body.style.background = scene.background.getStyle();
   // player
   tw = Math.min(1, tw + dt / .22); const e = tw * tw * (3 - 2 * tw);
@@ -428,7 +451,7 @@ function frame(now) {
     m.g.userData.orb.forEach((o, k) => { o.visible = showOrb; o.scale.setScalar((k ? .35 : 1.2) * pulse * (1 + (k ? .25 * Math.random() : 0))); });
     m.g.userData.type.position.y = hasFace ? 1.15 : .85;
     m.g.userData.said.forEach(sp => sp.visible = false);
-    saidLines.forEach((ln, k) => { const age = (now - ln.t0) / 1000; if (age > 4) return; const sp = m.g.userData.said[ln.slot]; sp.material.map = lineTexs[ln.slot]; sp.visible = true; sp.material.opacity = Math.max(0, 1 - age / 4); sp.position.set(0, (hasFace ? 1.15 : .85) + .35 + age * .45, 0); sp.scale.set(2.4, .6, 1); });
+    saidLines.forEach((ln, k) => { const age = (now - ln.t0) / 1000; if (age > 4) return; const sp = m.g.userData.said[ln.slot]; sp.material.map = lineTexs[ln.slot]; sp.visible = true; sp.material.opacity = Math.max(0, 1 - age / 4); sp.position.set(0, (hasFace ? 1.15 : .85) + .35 + age * .45, 0); sp.scale.set(3.6, .9, 1); });
     const fl = .9 + .1 * Math.sin(now / 110 + i * 3) + mouthLevel * .5;
     const L2 = m.g.userData.light; if (L2) { const target = hasFace ? 3.2 * fl : 1.6 * pulse; L2.intensity += (target - L2.intensity) * .3; }
     const hh = m.g.userData.halo; if (hh) { hh.visible = hasFace; hh.scale.setScalar(1.3 * (.92 + .08 * fl + mouthLevel * .2)); }
