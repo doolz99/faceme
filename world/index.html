@@ -41,9 +41,46 @@ body.inVoid #mapBox,body.inVoid #pad,body.inVoid #sayF{visibility:hidden}
 .btn{font:inherit;color:#000;min-width:88px;height:30px;align-self:center}
 .btn:focus{outline:1px dotted #000;outline-offset:-5px}
 .modeB.on,#voiceBtn.on{border-color:#404040 #fff #fff #404040;box-shadow:inset 1px 1px #808080;background:#d4d4d4;font-weight:700}
+/* the enclosing window */
+#win{position:fixed;inset:3px;display:flex;flex-direction:column;gap:4px;padding:3px;box-sizing:border-box;z-index:1}
+#win>.title{flex:none}
+.slot{position:relative;overflow:hidden;background:#000;flex:none}
+#slotBig{flex:1 1 auto;min-height:120px}
+#rowMid{display:flex;gap:4px;height:min(27vh,168px);flex:none}
+#slotSmall{flex:1.45;cursor:pointer}
+#side{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:3px;min-width:0}
+#side .stat{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:10px}
+#side .lcd{width:46px;height:30px;background:#000;display:flex;align-items:center;justify-content:center;font-family:VT323,monospace;font-size:26px;color:#ff2020;text-shadow:0 0 6px #ff2020}
+#side .stats{display:flex;gap:6px}
+#side #faceBox{width:min(84px,13vh);height:min(84px,13vh)}
+.slotTag{position:absolute;right:4px;bottom:4px;z-index:3;padding:1px 5px;background:rgba(0,0,0,.6);color:#fff;font-size:10px;pointer-events:none}
+.slotTag:empty{display:none}
+#view3d,#mapWrap{position:absolute;inset:0}
+#view3d #gl{position:absolute;inset:0;width:100%;height:100%}
+#view3d #gunC{position:absolute!important;inset:0;width:100%!important;height:100%!important}
+#mapWrap #map{width:100%;height:100%;display:block;background:#1d1f22;image-rendering:auto}
+#slotBig #note{position:absolute;top:4px;left:4px;z-index:3;max-width:calc(100% - 8px)}
+#rowModes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;flex:none}
+#rowModes [role=group]{display:contents!important}
+#rowModes button{height:28px!important;font:11px Tahoma,sans-serif!important;padding:0 2px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rowType{flex:none}
+#rowType #sayF{position:static!important;width:auto!important;box-shadow:none;border:0;padding:0!important;background:none}
+#rowFoot{flex:none;height:14px;position:relative}
+#rowFoot #ver{position:static;display:block;overflow:hidden;text-overflow:ellipsis}
+#bar,#hud,#pad,#mapBox{display:none!important}
+body.inVoid #slotSmall,body.inVoid #rowType{visibility:hidden}
+#void{bottom:40%!important}
 </style>
 </head>
 <body>
+<div id="win" class="out">
+  <div class="title"><span>FACEME WORLD</span><span style="display:flex;gap:3px" aria-hidden="true"><span class="out" style="width:14px;height:11px"></span><span class="out" style="width:14px;height:11px"></span></span></div>
+  <div id="slotBig" class="in slot"><span class="slotTag" id="tagBig"></span></div>
+  <div id="rowMid"><div id="slotSmall" class="in slot" role="button" tabindex="0" aria-label="Swap the two screens"><span class="slotTag">⇅ tap to swap</span></div><div id="side"></div></div>
+  <div id="rowModes"></div>
+  <div id="rowType"></div>
+  <div id="rowFoot"></div>
+</div>
 <canvas id="gl"></canvas>
 <div id="note" class="in">FaceMe World</div>
 <div id="mapBox" class="out" title="Map (tap or M to enlarge)"><canvas id="map" width="240" height="240" aria-label="Map"></canvas></div>
@@ -126,6 +163,18 @@ const cellPos = (x, z) => new T.Vector3(x * C, 0, z * C);
 
 // ---------- renderer / world ----------
 const cvs = document.getElementById('gl');
+const slotBig = document.getElementById('slotBig'), slotSmall = document.getElementById('slotSmall'), view3d = document.createElement('div'), mapWrap = document.createElement('div');
+view3d.id = 'view3d'; mapWrap.id = 'mapWrap'; view3d.appendChild(cvs); view3d.appendChild(document.getElementById('gunC')); mapWrap.appendChild(document.getElementById('map'));
+slotBig.appendChild(document.getElementById('note'));
+{ const side = document.getElementById('side'), stats = document.createElement('div'); stats.className = 'stats'; side.appendChild(document.getElementById('faceBox')); document.querySelectorAll('#hud .stat').forEach(st => stats.appendChild(st)); side.appendChild(stats);
+  const modes = document.getElementById('rowModes'); [...document.getElementById('bar').children].forEach(c => modes.appendChild(c));
+  document.getElementById('rowType').appendChild(document.getElementById('sayF')); document.getElementById('rowFoot').appendChild(document.getElementById('ver')); }
+let layoutReady = false, bigShow = 'map'; // the map is the main screen; tap the small one to swap
+function placeScreens() { const bigEl = bigShow === 'map' ? mapWrap : view3d, smallEl = bigShow === 'map' ? view3d : mapWrap; slotBig.insertBefore(bigEl, slotBig.firstChild); slotSmall.insertBefore(smallEl, slotSmall.firstChild);
+  document.getElementById('tagBig').textContent = bigShow === 'map' ? 'tap a square to walk' : 'swipe to move'; if (layoutReady) resize(); }
+function swapScreens(to3d) { bigShow = to3d === undefined ? (bigShow === 'map' ? '3d' : 'map') : to3d ? '3d' : 'map'; placeScreens(); }
+slotSmall.addEventListener('click', () => swapScreens()); slotSmall.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); swapScreens(); } });
+placeScreens();
 const R = new T.WebGLRenderer({ canvas: cvs, antialias: false, powerPreference: 'low-power' });
 let pr = Math.min(1, devicePixelRatio); R.setPixelRatio(pr);
 const scene = new T.Scene(); scene.background = new T.Color(0x3c4046); scene.fog = new T.Fog(0x3c4046, 6, 22);
@@ -149,6 +198,7 @@ const floorMat = new T.MeshStandardMaterial({ color: 0x8d9298, roughness: 1, fla
 
 
 // ---------- player (grid step) ----------
+let autoPath = []; // cells to walk through after a tap on the map
 let px = 16, pz = 14, dir = 0; // 0=N(-z) 1=E 2=S 3=W
 const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 let from = { x: px, z: pz, a: -dir * Math.PI / 2 }, to = { ...from }, tw = 1;
@@ -161,11 +211,11 @@ function move(kind) {
   tw = 0;
 }
 let bump = 0, stepT = 0;
-addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (k === 'w' || k === 'arrowup') move('F'); else if (k === 's' || k === 'arrowdown') move('B'); else if (k === 'a' || k === 'arrowleft') move('L'); else if (k === 'd' || k === 'arrowright') move('R'); });
+addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) autoPath = []; if (k === 'w' || k === 'arrowup') move('F'); else if (k === 's' || k === 'arrowdown') move('B'); else if (k === 'a' || k === 'arrowleft') move('L'); else if (k === 'd' || k === 'arrowright') move('R'); });
 [['bF', 'F'], ['bB', 'B'], ['bL', 'L'], ['bR', 'R']].forEach(([id, k]) => document.getElementById(id).addEventListener('pointerdown', e => { e.preventDefault(); move(k); }));
 // swipe
 let sx = 0, sy = 0; cvs.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; });
-cvs.addEventListener('pointerup', e => { const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.hypot(dx, dy) < 30) { if (atBank && !gestOpen) { wakeBank(); return; } if (inRange) { aimX = e.clientX / innerWidth; aimY = e.clientY / innerHeight; aimHold = performance.now() + 900; shoot(); } return; } if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'R' : 'L'); else move(dy < 0 ? 'F' : 'B'); });
+cvs.addEventListener('pointerup', e => { if (bigShow !== '3d') return; const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.hypot(dx, dy) >= 30) autoPath = []; if (Math.hypot(dx, dy) < 30) { if (atBank && !gestOpen) { wakeBank(); return; } if (inRange) { const rr = cvs.getBoundingClientRect(); aimX = (e.clientX - rr.left) / rr.width; aimY = (e.clientY - rr.top) / rr.height; aimHold = performance.now() + 900; shoot(); } return; } if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'R' : 'L'); else move(dy < 0 ? 'F' : 'B'); });
 
 // ---------- camera + face ----------
 const vid = document.createElement('video'); vid.playsInline = true; vid.muted = true;
@@ -490,7 +540,7 @@ async function joinWorld() {
     const st = room.makeAction('st'), say = room.makeAction('say'), fc = room.makeAction('fc'), tx = room.makeAction('tx'), hd = room.makeAction('hd');
     sendSt = d => st.send(d); sendSay = d => say.send(d); sendFace = d => fc.send(d); sendTex = d => tx.send(d); sendHand = d => hd.send(d);
     st.onMessage((d, { peerId: userId }) => { const P = getP(userId); if (d.x !== P.st.x || d.z !== P.st.z) { P.fx = P.cx; P.fz = P.cz; P.mt = 0; } Object.assign(P.st, d); });
-    say.onMessage((d, { peerId: userId }) => { const P = getP(userId), sl = P.said[P.saidSlot]; drawText(sl.c.getContext('2d'), String(d).slice(0, 200), false, 1); sl.t.needsUpdate = true; sl.t0 = performance.now(); P.saidSlot = (P.saidSlot + 1) % 3; });
+    say.onMessage((d, { peerId: userId }) => { const P = getP(userId); P.lastSaid = { txt: String(d).slice(0, 200), t: performance.now() }; const  sl = P.said[P.saidSlot]; drawText(sl.c.getContext('2d'), String(d).slice(0, 200), false, 1); sl.t.needsUpdate = true; sl.t0 = performance.now(); P.saidSlot = (P.saidSlot + 1) % 3; });
     fc.onMessage((d, { peerId: userId }) => { const P = getP(userId), { L, b, aw } = unpackFace(d); if (P.L) for (let i = 0; i < N; i++) { const a = P.L[i], q = L[i]; q.x = a.x + (q.x - a.x) * .65; q.y = a.y + (q.y - a.y) * .65; q.z = a.z + (q.z - a.z) * .65; } ensureTopo(L); if (!P.geo.index) { P.geo.setIndex(TOPO.full); P.hgeo.setIndex(TOPO.hid); }
       P.xf = writeFace(P.pa, L, aw || 4 / 3); for (let i = 0; i < N; i++) { P.ua[i * 2] = (L[i].x - b.x0) / b.w; P.ua[i * 2 + 1] = 1 - (L[i].y - b.y0) / b.h; }
       P.geo.attributes.position.needsUpdate = true; P.geo.attributes.uv.needsUpdate = true; P.L = L; P.aw = aw || 4 / 3; P.faceAt = performance.now(); });
@@ -575,11 +625,22 @@ function updatePlayers(now, dt) { let near = 0; updateSight(); seenCount = 0;
   return near; }
 // ---------- minimap ----------
 const mapC = document.getElementById('map'), mx = mapC.getContext('2d'), mapBox = document.getElementById('mapBox');
-const toggleMap = () => { mapBox.classList.toggle('big'); const big = mapBox.classList.contains('big'); mapC.width = mapC.height = big ? 720 : 240; };
+const toggleMap = () => swapScreens();
 mapBox.addEventListener('click', toggleMap); addEventListener('keydown', e => { if (e.key.toLowerCase() === 'm') toggleMap(); });
 const MODE_COL = { orb: '#5cff7a', hidden: '#ffffff', face: '#f2b48c' };
-function drawMap(now) { const S = mapC.width, cs = S / Math.max(W, H), ox = (S - W * cs) / 2, oy = (S - H * cs) / 2;
-  mx.fillStyle = '#1d1f22'; mx.fillRect(0, 0, S, S);
+let mapGeo = { cs: 1, ox: 0, oy: 0 };
+function findPath(x0, z0, x1, z1) { if (isWall(x1, z1)) return null; const prev = new Int16Array(W * H).fill(-1), q = [z0 * W + x0]; prev[q[0]] = q[0];
+  while (q.length) { const c = q.shift(); if (c === z1 * W + x1) break; const cx = c % W, cz = c / W | 0; for (const [dx, dz] of D) { const nx = cx + dx, nz = cz + dz, n = nz * W + nx; if (nx < 0 || nz < 0 || nx >= W || nz >= H || prev[n] !== -1 || isWall(nx, nz) || !isKnown(nx, nz)) continue; prev[n] = c; q.push(n); } }
+  if (prev[z1 * W + x1] === -1) return null; const out = []; for (let c = z1 * W + x1; c !== z0 * W + x0; c = prev[c]) out.push({ x: c % W, z: c / W | 0 }); return out.reverse(); }
+mapC.addEventListener('pointerdown', e => { mapC._d = { x: e.clientX, y: e.clientY }; });
+mapC.addEventListener('pointerup', e => { if (bigShow !== 'map' || inVoid || !mapC._d || Math.hypot(e.clientX - mapC._d.x, e.clientY - mapC._d.y) > 12) return; const r = mapC.getBoundingClientRect(), k = mapC.width / r.width;
+  const x = Math.floor(((e.clientX - r.left) * k - mapGeo.ox) / mapGeo.cs), z = Math.floor(((e.clientY - r.top) * k - mapGeo.oy) / mapGeo.cs); if (x < 0 || z < 0 || x >= W || z >= H) return;
+  if (!isKnown(x, z)) { note("you don't know that part yet"); return; } const path = findPath(to.x, to.z, x, z); if (!path) { note("can't get there from here"); return; } autoPath = path; });
+function walkTick() { if (!autoPath.length || tw < 1 || gestOpen || inVoid) return; const nx = autoPath[0]; if (nx.x === to.x && nx.z === to.z) { autoPath.shift(); return; }
+  const d = D.findIndex(([dx, dz]) => dx === nx.x - to.x && dz === nx.z - to.z); if (d < 0) { autoPath = []; return; } if (d !== dir) { move(((d - dir + 4) % 4) === 3 ? 'L' : 'R'); return; }
+  move('F'); if (to.x !== nx.x || to.z !== nx.z) autoPath = []; }
+function drawMap(now) { const MW = mapC.width, MH = mapC.height, cs = Math.min(MW / W, MH / H), ox = (MW - W * cs) / 2, oy = (MH - H * cs) / 2; mapGeo = { cs, ox, oy };
+  mx.fillStyle = '#1d1f22'; mx.fillRect(0, 0, MW, MH);
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { if (!isKnown(x, z)) continue; const lit = seeNow[z * W + x] === 1; mx.fillStyle = isWall(x, z) ? (lit ? '#3a3e44' : '#2c2f34') : (lit ? '#9ba1a8' : '#5f646b'); mx.fillRect(ox + x * cs, oy + z * cs, cs, cs); }
   mx.strokeStyle = 'rgba(0,0,0,.35)'; mx.lineWidth = 1; for (let i = 0; i <= W; i++) { mx.beginPath(); mx.moveTo(ox + i * cs + .5, oy); mx.lineTo(ox + i * cs + .5, oy + H * cs); mx.stroke(); } for (let i = 0; i <= H; i++) { mx.beginPath(); mx.moveTo(ox, oy + i * cs + .5); mx.lineTo(ox + W * cs, oy + i * cs + .5); mx.stroke(); }
   // mirror
@@ -589,14 +650,23 @@ function drawMap(now) { const S = mapC.width, cs = S / Math.max(W, H), ox = (S -
     else { mx.fillStyle = col; mx.strokeStyle = '#000'; mx.lineWidth = Math.max(1, cs * .05); mx.beginPath(); mx.arc(X, Y, r, 0, 7); mx.fill(); mx.stroke(); }
     mx.strokeStyle = '#000'; mx.lineWidth = Math.max(1.5, cs * .07); mx.beginPath(); mx.moveTo(X, Y); mx.lineTo(X + Math.cos(a) * r * 1.5, Y + Math.sin(a) * r * 1.5); mx.stroke();
     if (typing) { mx.fillStyle = '#fff'; mx.font = `bold ${Math.round(cs * .4)}px Tahoma`; mx.textAlign = 'left'; mx.textBaseline = 'bottom'; mx.fillText('…', X + r, Y - r * .3); } };
-  players.forEach(P => { if (canSee(P.cx, P.cz)) dot(P.cx, P.cz, P.st.dir || 0, MODE_COL[P.st.mode] || '#ccc', !!P.st.type, false);
+  if (autoPath.length) { mx.strokeStyle = '#ff3030'; mx.lineWidth = Math.max(2, cs * .1); mx.setLineDash([cs * .25, cs * .2]); mx.beginPath(); mx.moveTo(ox + (to.x + .5) * cs, oy + (to.z + .5) * cs); autoPath.forEach(c => mx.lineTo(ox + (c.x + .5) * cs, oy + (c.z + .5) * cs)); mx.stroke(); mx.setLineDash([]);
+    const L2 = autoPath[autoPath.length - 1]; mx.strokeRect(ox + L2.x * cs + 2, oy + L2.z * cs + 2, cs - 4, cs - 4); }
+  const words = [];
+  players.forEach(P => { if (canSee(P.cx, P.cz)) { dot(P.cx, P.cz, P.st.dir || 0, MODE_COL[P.st.mode] || '#ccc', !!P.st.type, false);
+      if (bigShow === 'map') { const live = P.st.type, said = P.lastSaid && now - P.lastSaid.t < 4000 ? P.lastSaid : null; if (live || said) words.push({ x: ox + (P.cx + .5) * cs, y: oy + (P.cz + .5) * cs - cs * .55, txt: live || said.txt, a: live ? 1 : 1 - (now - said.t) / 4000, live: !!live }); } }
     else if (P.seenAt && now - P.seenAt < 8000) { const a = 1 - (now - P.seenAt) / 8000, X = ox + (P.seenX + .5) * cs, Y = oy + (P.seenZ + .5) * cs; mx.globalAlpha = a * .8; mx.strokeStyle = '#d0d4d8'; mx.setLineDash([cs * .12, cs * .1]); mx.lineWidth = Math.max(1, cs * .06); mx.beginPath(); mx.arc(X, Y, cs * .26, 0, 7); mx.stroke(); mx.setLineDash([]); mx.globalAlpha = 1; } });
+  // what people you can see are saying, right now (no history)
+  if (words.length) { const fs = Math.max(11, Math.min(18, cs * .55)) | 0; mx.font = `bold ${fs}px Tahoma, sans-serif`; mx.textAlign = 'center'; mx.textBaseline = 'bottom';
+    words.forEach(w => { let t = w.txt.length > 34 ? '…' + w.txt.slice(-33) : w.txt; if (w.live) t += '▌'; const tw2 = mx.measureText(t).width + 10; mx.globalAlpha = w.a;
+      mx.fillStyle = 'rgba(0,0,0,.78)'; mx.fillRect(w.x - tw2 / 2, w.y - fs - 6, tw2, fs + 6); mx.fillStyle = '#d8ffe0'; mx.fillText(t, w.x, w.y - 2); mx.globalAlpha = 1; }); }
   // you: a red arrow
   const e2 = tw * tw * (3 - 2 * tw), yx = from.x + (to.x - from.x) * e2, yz = from.z + (to.z - from.z) * e2, X = ox + (yx + .5) * cs, Y = oy + (yz + .5) * cs, ang = -(from.a + (to.a - from.a) * e2) - Math.PI / 2, r = cs * .38;
   mx.save(); mx.translate(X, Y); mx.rotate(ang); mx.fillStyle = '#ff2a2a'; mx.strokeStyle = '#000'; mx.lineWidth = Math.max(1, cs * .06); mx.beginPath(); mx.moveTo(r, 0); mx.lineTo(-r * .7, r * .65); mx.lineTo(-r * .35, 0); mx.lineTo(-r * .7, -r * .65); mx.closePath(); mx.fill(); mx.stroke(); mx.restore(); }
 // ---------- loop ----------
-function resize() { const w = innerWidth, h = innerHeight - 116 - 26; R.setSize(w, h, false); cvs.style.height = h + 'px'; cvs.style.top = '26px'; cam.aspect = w / h; cam.updateProjectionMatrix(); }
-addEventListener('resize', resize); resize();
+function resize() { const r = view3d.getBoundingClientRect(), w = Math.max(40, r.width | 0), h = Math.max(40, r.height | 0); R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+  const m = mapWrap.getBoundingClientRect(), k = Math.min(2, devicePixelRatio || 1), mc = document.getElementById('map'); mc.width = Math.max(40, m.width * k | 0); mc.height = Math.max(40, m.height * k | 0); }
+addEventListener('resize', resize); layoutReady = true; resize();
 // ---------- shooting range ----------
 let inRange = false, score = 0, ammo = 6, aimX = .5, aimY = .5, aimHold = 0, recoil = 0, flashT = 0, pops = [], gunSeen = 0, tipsWas = 'apart', thumbsWas = 'apart', lastShot = 0;
 const targets = [], rayc = new T.Raycaster();
@@ -643,11 +713,11 @@ function gunGesture(now) { if (!inRange || hands.length < 2 || now - handSeen > 
   const tipsNow = tips < .3 ? 'touch' : tips > .5 ? 'apart' : tipsWas, thNow = th < .3 ? 'touch' : th > .5 ? 'apart' : thumbsWas;
   if (tipsNow === 'touch' && tipsWas === 'apart') shoot(); if (thNow === 'touch' && thumbsWas === 'apart') reload(); tipsWas = tipsNow; thumbsWas = thNow; }
 const gunC = document.getElementById('gunC'), gx = gunC.getContext('2d');
-function drawGun(now) { const GW = 240, GH = Math.round(240 * innerHeight / innerWidth); if (gunC.width !== GW || gunC.height !== GH) { gunC.width = GW; gunC.height = GH; }
+function drawGun(now) { const vr = view3d.getBoundingClientRect(), GW = 240, GH = Math.max(60, Math.round(240 * vr.height / Math.max(1, vr.width))); if (gunC.width !== GW || gunC.height !== GH) { gunC.width = GW; gunC.height = GH; }
   gx.clearRect(0, 0, GW, GH); const cx = Math.round(aimX * GW), cy = Math.round(aimY * GH), live = now - gunSeen < 400;
   gx.fillStyle = live ? '#5cff7a' : '#fff'; [[-7, 0, 4, 1], [4, 0, 4, 1], [0, -7, 1, 4], [0, 4, 1, 4]].forEach(([a, b, w, h]) => gx.fillRect(cx + a, cy + b, w, h)); gx.fillRect(cx, cy, 1, 1);
   // a chunky pixel pistol that leans toward the crosshair and kicks on each shot
-  recoil *= .8; const k = GH / innerHeight, hudTop = (document.getElementById('sayF').getBoundingClientRect().top || innerHeight) * k; const bx = Math.round(GW / 2 + (aimX - .5) * GW * .35), by = Math.round(hudTop + 6 + recoil * 10 - (.5 - aimY) * 18);
+  recoil *= .8; const k = GH / Math.max(1, vr.height), hudTop = GH - 4; const bx = Math.round(GW / 2 + (aimX - .5) * GW * .35), by = Math.round(hudTop + 6 + recoil * 10 - (.5 - aimY) * 18);
   const R = (x, y, w, h, c) => { gx.fillStyle = c; gx.fillRect(bx + x, by + y, w, h); };
   R(-9, -46, 18, 40, '#2a2d31'); R(-7, -44, 3, 36, '#5b6067'); R(-5, -54, 10, 10, '#1b1d20'); R(-2, -58, 4, 4, '#1b1d20'); R(-16, -14, 32, 22, '#e6d2b8'); R(-16, -14, 32, 3, '#f4e6d2'); R(-16, 5, 32, 3, '#b89c80'); R(-2, -14, 4, 22, '#b89c80');
   if (now - flashT < 60) { R(-6, -70, 12, 12, '#fff2a0'); R(-3, -76, 6, 6, '#fff'); gx.fillStyle = 'rgba(255,240,160,.9)'; gx.fillRect(cx - 2, cy - 2, 5, 5); }
@@ -758,7 +828,7 @@ PADS.forEach(pd => { const p = cellPos(pd.x, pd.z), m = new T.Mesh(new T.PlaneGe
   g.fillStyle = '#000080'; g.font = 'bold 30px Tahoma, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(pd.label, 128, 34); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
   const sp = new T.Sprite(new T.SpriteMaterial({ map: t })); sp.scale.set(1.5, .375, 1); sp.position.set(p.x, 1.9, p.z); scene.add(sp); pd.armed = true; });
 function padTick(now) { PADS.forEach(pd => { pd.mesh.material.opacity = .35 + .25 * Math.sin(now / 400 + pd.x); const on = to.x === pd.x && to.z === pd.z && tw >= 1;
-  if (!on) { pd.armed = true; return; } if (!pd.armed || gestOpen) return; pd.armed = false; openMapPad(); }); }
+  if (!on) { pd.armed = true; return; } if (!pd.armed || gestOpen || autoPath.length) return; pd.armed = false; openMapPad(); }); }
 const AREAS = ['init', 'main', 'range', 'club'];
 function openMapPad() { if (AREAS.every(a => downloaded.has(a))) { showGest('MAP_DATA.EXE', 'You already have the map for this place.'); buttons([['OK', closeGest]]); return; }
   const code = Array.from({ length: 4 }, () => SIGNS[Math.random() * SIGNS.length | 0][0]);
@@ -860,8 +930,8 @@ let inVoid = false, joined = false; const voidScene = new T.Scene(), voidCam = n
 const voidFig = makePlainMask(); voidFig.visible = true; voidFig.position.set(0, 1.5, -4); voidScene.add(voidFig); let voidEx = { eyes: 'open', mouth: 'flat', open: 0 };
 function voidTick(now) { if (!inVoid) return; voidCam.aspect = cam.aspect; voidCam.updateProjectionMatrix(); voidCam.position.set(Math.sin(now / 5000) * .5, 1.4, 1.5); voidCam.lookAt(0, 1.4, -4);
   voidFig.position.y = 1.5 + Math.sin(now / 900) * .08; voidFig.rotation.y = Math.sin(now / 2300) * .3; voidEx.eyes = now % 3200 < 160 ? 'closed' : 'open'; paintFace(voidFig, 'pixtoon', voidEx, now); }
-function enterVoid() { inVoid = true; document.body.classList.add('inVoid'); gEl('void').hidden = false; }
-function exitVoid() { inVoid = false; document.body.classList.remove('inVoid'); gEl('void').hidden = true; seeKey = ''; if (!joined) { joined = true; joinWorld(); } }
+function enterVoid() { swapScreens(true); document.getElementById('tagBig').textContent = ''; inVoid = true; document.body.classList.add('inVoid'); gEl('void').hidden = false; }
+function exitVoid() { swapScreens(false); inVoid = false; document.body.classList.remove('inVoid'); gEl('void').hidden = true; seeKey = ''; if (!joined) { joined = true; joinWorld(); } }
 gEl('vNew').addEventListener('click', () => { exitVoid(); note('you stepped in. The BANK is on the wall of this room, for when you leave.'); });
 gEl('vRec').addEventListener('click', () => { gEl('vMsg').textContent = "The recording hasn't been made yet. Soon someone will be standing here to explain."; });
 gEl('vSign').addEventListener('click', () => askSigns('RETURN.EXE', 'Do your sign.', 5, null, async seq => { buttons([]); gEl('gMsg').textContent = 'Reaching for your mark…'; const d = await fetchSave(seq).catch(() => null);
@@ -881,7 +951,7 @@ function headTick(now) { if (!headWalk || !lastL || now - seenAt > 300) return; 
   else if (pt > .07) { move('F'); headNext = now + 260; } else if (pt < -.07) { move('B'); headNext = now + 400; } }
 let lastTypeKey = '', perfN = 0, perfT = 0, hitches = [], perfFps = 0;
 let hb = null, ft = 1 / 60, fc = 0, seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
-const BUILD = 108; // bumped on every push, so you can tell a stale page from a slow fix
+const BUILD = 109; // bumped on every push, so you can tell a stale page from a slow fix
 const verEl = document.getElementById('ver');
 // tap the version line to move tracking between the background worker and the main thread (remembered)
 verEl.addEventListener('click', () => { if (!camOn) return; trkPref = trk ? 'main' : 'bg'; try { localStorage.setItem('fmTrk', trkPref); } catch (e) {}
@@ -948,7 +1018,7 @@ function frame(now) {
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
   if (micAn) { audioFeat(micAn, myA); micLevel = myA.lvl; }
   if (lastL && mode === 'hidden') myEx = exprOf(lastL, FA, myExS, micAn ? myA : null);
-  updateRange(now, dt); updateClub(now, dt); headTick(now); gestTick(now); padTick(now); bankTick(now); galTick(now, dt); voidTick(now);
+  walkTick(); updateRange(now, dt); updateClub(now, dt); headTick(now); gestTick(now); padTick(now); bankTick(now); galTick(now, dt); voidTick(now);
   near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = seenCount;
   document.getElementById('sNear').textContent = near;
   { const cur = Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, key = liveText + (cur ? '|1' : '|0'); if (key !== lastTypeKey) { lastTypeKey = key; drawText(tcx, liveText, cur, 1); typeTex.needsUpdate = true; } }
