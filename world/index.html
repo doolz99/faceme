@@ -106,8 +106,8 @@ let lm = null, tri = null;
 const N = 478, maskGeo = new T.BufferGeometry();
 const pos = new Float32Array(N * 3), uv = new Float32Array(N * 2);
 maskGeo.setAttribute('position', new T.BufferAttribute(pos, 3)); maskGeo.setAttribute('uv', new T.BufferAttribute(uv, 2));
-const maskMat = new T.MeshBasicMaterial({ map: tex, side: T.DoubleSide, fog: true });
-const wireMat = new T.MeshBasicMaterial({ color: LINE, wireframe: true, transparent: true, opacity: .12, fog: true });
+const maskMat = new T.MeshBasicMaterial({ map: tex, side: T.DoubleSide, fog: false });
+const wireMat = new T.MeshBasicMaterial({ color: LINE, wireframe: true, transparent: true, opacity: .06, fog: false });
 function makeMask() { const g = new T.Group(); const m = new T.Mesh(maskGeo, maskMat); const w = new T.Mesh(maskGeo, wireMat); g.add(m, w); g.visible = false; scene.add(g); return g; }
 
 function delaunay(pts) { // Bowyer-Watson, fine for ~478 points once
@@ -143,19 +143,39 @@ masks.push({ g: makeMask(), x: mirror.x, z: mirror.z, fx: mirror.x, fz: mirror.z
 function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const opts = D.map(([dx, dz]) => ({ x: m.x + dx, z: m.z + dz })).filter(c => !isWall(c.x, c.z) && !(c.x === to.x && c.z === to.z));
   if (!opts.length) return; const c = opts[Math.random() * opts.length | 0]; m.fx = m.x; m.fz = m.z; m.x = c.x; m.z = c.z; m.t = 0; m.next = now + 900 + Math.random() * 1800; }
 
+// glowing eyes + open mouth painted straight into the mask texture (so they glow in the dark)
+const EYE_L = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246], EYE_R = [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466];
+const LIP_I = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191];
+function paintGlow(L, now) {
+  const Wd = lo.width, Hd = lo.height, pt = i => [(1 - L[i].x) * Wd, L[i].y * Hd]; // texture is mirrored
+  const shape = (ids, grow, cy) => { const p = ids.map(pt); let mx = 0, my = 0; p.forEach(q => { mx += q[0]; my += q[1]; }); mx /= p.length; my /= p.length;
+    lx.beginPath(); p.forEach(([x, y], i) => { const X = mx + (x - mx) * grow, Y = my + (y - my) * grow * (cy || 1); i ? lx.lineTo(X, Y) : lx.moveTo(X, Y); }); lx.closePath(); };
+  const flick = .85 + .15 * Math.sin(now / 90);
+  lx.save(); lx.shadowColor = '#ff1a1a'; lx.shadowBlur = 6;
+  [EYE_L, EYE_R].forEach(ids => { shape(ids, 1.15, 1.6); lx.fillStyle = `rgba(255,40,30,${.9 * flick})`; lx.fill(); shape(ids, .55, 1.2); lx.fillStyle = '#ffe0d0'; lx.fill(); });
+  const gap = Math.hypot(L[13].x - L[14].x, L[13].y - L[14].y);
+  if (gap > .012) { shape(LIP_I, .9); lx.fillStyle = `rgba(255,30,20,${Math.min(1, gap * 25) * flick})`; lx.fill(); }
+  lx.restore();
+}
 // ---------- loop ----------
 function resize() { const w = innerWidth, h = innerHeight - 116; R.setSize(w, h, false); cvs.style.height = h + 'px'; cam.aspect = w / h; cam.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
-let last = performance.now(), lmTs = 0;
+let last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null;
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   // camera feed -> crunchy texture + HUD face
   if (vid.readyState >= 2) {
     const vw = vid.videoWidth, vh = vid.videoHeight, a = lo.width / lo.height, sw = Math.min(vw, vh * a), sh = sw / a;
-    lx.save(); lx.translate(lo.width, 0); lx.scale(-1, 1); lx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, lo.width, lo.height); lx.restore(); tex.needsUpdate = true;
+    lx.save(); lx.filter = `brightness(${gain.toFixed(2)}) contrast(${(1 + (gain - 1) * .35).toFixed(2)}) saturate(${Math.max(.6, 1.3 - gain * .25).toFixed(2)})`;
+    lx.translate(lo.width, 0); lx.scale(-1, 1); lx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, lo.width, lo.height); lx.restore();
+    // auto-exposure: aim the face area at mid-grey
+    if ((++expN & 7) === 0) { const d = lx.getImageData(lo.width * .3, lo.height * .2, lo.width * .4, lo.height * .6).data; let sum = 0; for (let i = 0; i < d.length; i += 16) sum += d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; const avg = sum / (d.length / 16);
+      gain = Math.max(1, Math.min(4.5, gain * Math.pow(120 / Math.max(8, avg), .35))); }
     fx.drawImage(lo, (lo.width - lo.height) / 2, 0, lo.height, lo.height, 0, 0, 48, 48);
     if (lm) { try { const ts = Math.max(now, lmTs + 1); lmTs = ts; const r = lm.detectForVideo(lo, ts); const L = r.faceLandmarks && r.faceLandmarks[0];
-      if (L) { updateMask(L); masks.forEach(m => m.g.visible = true); } } catch (e) {} }
+      if (L) { updateMask(L); lastL = L; masks.forEach(m => m.g.visible = true); } } catch (e) {} }
+    if (lastL) paintGlow(lastL, now);
+    tex.needsUpdate = true;
   }
   // player
   tw = Math.min(1, tw + dt / .22); const e = tw * tw * (3 - 2 * tw);
