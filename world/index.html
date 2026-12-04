@@ -176,7 +176,7 @@ function frame(now) {
 document.getElementById('go').addEventListener('click', async () => {
   const err = document.getElementById('err');
   try { vid.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false }); await vid.play(); }
-  catch (e) { err.textContent = 'camera blocked: ' + e.message; return; }
+  catch (e) { document.getElementById('msg').style.display = 'none'; document.getElementById('note').textContent = 'no camera (' + e.name + '), walking without a face. Allow the camera and reload to get your mask.'; requestAnimationFrame(frame); return; }
   document.getElementById('msg').style.display = 'none'; requestAnimationFrame(frame);
   try { const v = await import(new URL(VENDOR + 'vision_bundle.mjs', location.href).href); const fs = await v.FilesetResolver.forVisionTasks(new URL(VENDOR + 'wasm', location.href).href);
     const o = d => ({ baseOptions: { modelAssetPath: LM_URL, delegate: d }, runningMode: 'VIDEO', numFaces: 1 });
