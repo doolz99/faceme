@@ -41,7 +41,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:ui-mo
   <div class="stat"><b id="sNear">0</b>NEAR</div>
 </div>
 <div id="msg"><div style="font-size:28px;color:#ff3b3b">FACE ME · WORLD</div><div style="font-size:13px;color:#9fb">walk with the arrows or WASD.<br>your face becomes a floating mask.</div><button id="go">ENTER</button><div id="err" style="font-size:12px;color:#f88"></div></div>
-<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
 <script type="module">
 import * as T from 'three';
 const VENDOR = '../vendor/mediapipe/';
@@ -64,8 +64,8 @@ const cellPos = (x, z) => new T.Vector3(x * C, 0, z * C);
 
 // ---------- renderer / world ----------
 const cvs = document.getElementById('gl');
-const R = new T.WebGLRenderer({ canvas: cvs, antialias: true });
-R.setPixelRatio(Math.min(2, devicePixelRatio));
+const R = new T.WebGLRenderer({ canvas: cvs, antialias: false, powerPreference: 'low-power' });
+let pr = Math.min(1, devicePixelRatio); R.setPixelRatio(pr);
 const scene = new T.Scene(); scene.background = new T.Color(0x000000); scene.fog = new T.Fog(0x000000, 3, 15);
 const cam = new T.PerspectiveCamera(70, 1, .05, 60);
 const LINE = 0x7dffa0;
@@ -73,18 +73,17 @@ const wallFill = new T.MeshStandardMaterial({ color: 0x1a1d1b, roughness: .95, m
 const amb = new T.AmbientLight(0x0c1a10, .5); scene.add(amb);
 const edgeMat = new T.LineBasicMaterial({ color: LINE, fog: true });
 const boxG = new T.BoxGeometry(C, WH, C), boxE = new T.EdgesGeometry(boxG);
-for (let z = 0; z < MAP.length; z++) for (let x = 0; x < MAP[z].length; x++) {
-  if (!isWall(x, z)) continue;
-  const p = cellPos(x, z); const m = new T.Mesh(boxG, wallFill); m.position.set(p.x, WH / 2, p.z); scene.add(m);
-  const e = new T.LineSegments(boxE, edgeMat); e.position.copy(m.position); scene.add(e);
-}
+{ const cells = []; for (let z = 0; z < MAP.length; z++) for (let x = 0; x < MAP[z].length; x++) if (isWall(x, z)) cells.push(cellPos(x, z));
+  const inst = new T.InstancedMesh(boxG, wallFill, cells.length), M4 = new T.Matrix4(), ep = boxE.attributes.position.array, lines = new Float32Array(ep.length * cells.length);
+  cells.forEach((p, i) => { M4.makeTranslation(p.x, WH / 2, p.z); inst.setMatrixAt(i, M4); for (let k = 0; k < ep.length; k += 3) { lines[i * ep.length + k] = ep[k] + p.x; lines[i * ep.length + k + 1] = ep[k + 1] + WH / 2; lines[i * ep.length + k + 2] = ep[k + 2] + p.z; } });
+  inst.frustumCulled = false; scene.add(inst); const lg = new T.BufferGeometry(); lg.setAttribute('position', new T.BufferAttribute(lines, 3)); const ls = new T.LineSegments(lg, edgeMat); ls.frustumCulled = false; scene.add(ls); }
 // floor grid
 const W = MAP[0].length, H = MAP.length;
 const grid = new T.GridHelper(Math.max(W, H) * C, Math.max(W, H), 0x2f6a40, 0x1a3a24);
 grid.position.set((W - 1) * C / 2, 0.001, (H - 1) * C / 2); grid.material.fog = true; scene.add(grid);
-const ceil = grid.clone(); ceil.position.y = WH; scene.add(ceil);
-const floorMat = new T.MeshStandardMaterial({ color: 0x16181a, roughness: 1 }); const floorM = new T.Mesh(new T.PlaneGeometry(W * C, H * C), floorMat); floorM.rotation.x = -Math.PI / 2; floorM.position.set((W - 1) * C / 2, 0, (H - 1) * C / 2); scene.add(floorM);
-const ceilM = floorM.clone(); ceilM.rotation.x = Math.PI / 2; ceilM.position.y = WH; scene.add(ceilM);
+const ceil = grid.clone(); ceil.position.y = WH - .005; scene.add(ceil);
+const floorMat = new T.MeshStandardMaterial({ color: 0x16181a, roughness: 1 }); const floorM = new T.Mesh(new T.PlaneGeometry(W * C, H * C), floorMat); floorM.rotation.x = -Math.PI / 2; floorM.position.set((W - 1) * C / 2, -.02, (H - 1) * C / 2); scene.add(floorM);
+const ceilM = floorM.clone(); ceilM.rotation.x = Math.PI / 2; ceilM.position.y = WH + .02; scene.add(ceilM);
 
 // ---------- player (grid step) ----------
 let px = 1, pz = 1, dir = 2; // 0=N(-z) 1=E 2=S 3=W
@@ -183,7 +182,7 @@ function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const 
 // ---------- loop ----------
 function resize() { const w = innerWidth, h = innerHeight - 116; R.setSize(w, h, false); cvs.style.height = h + 'px'; cam.aspect = w / h; cam.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
-let seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
+let ft = 1 / 60, fc = 0, seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   // camera feed -> crunchy texture + HUD face
@@ -196,7 +195,7 @@ function frame(now) {
     if ((++expN & 7) === 0) { const d = lx.getImageData(lo.width * .3, lo.height * .2, lo.width * .4, lo.height * .6).data; let sum = 0; for (let i = 0; i < d.length; i += 16) sum += d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; const avg = sum / (d.length / 16);
       gain = Math.max(1, Math.min(4.5, gain * Math.pow(120 / Math.max(8, avg), .35))); }
     fx.drawImage(lo, (lo.width - lo.height) / 2, 0, lo.height, lo.height, 0, 0, 48, 48);
-    if (lm) { try { const ts = Math.max(now, lmTs + 1); lmTs = ts; const r = lm.detectForVideo(det, ts); const L = r.faceLandmarks && r.faceLandmarks[0];
+    if (lm && now - lmTs > 48) { try { const ts = Math.max(now, lmTs + 1); lmTs = ts; const r = lm.detectForVideo(det, ts); const L = r.faceLandmarks && r.faceLandmarks[0];
       if (L) { seenAt = now; const Sm = lastL ? L.map((q, i) => ({ x: lastL[i].x + (q.x - lastL[i].x) * .55, y: lastL[i].y + (q.y - lastL[i].y) * .55, z: lastL[i].z + (q.z - lastL[i].z) * .55 })) : L; updateMask(Sm); lastL = Sm; masks.forEach(m => m.g.visible = true); } } catch (e) {} }
     if (lastL) { const fh = Math.hypot(lastL[10].x - lastL[152].x, lastL[10].y - lastL[152].y) || .3; mouthLevel = Math.max(0, Math.min(1, (Math.hypot(lastL[13].x - lastL[14].x, lastL[13].y - lastL[14].y) / fh - .04) * 6)); }
     tex.needsUpdate = true;
@@ -225,6 +224,7 @@ function frame(now) {
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
   document.getElementById('sNear').textContent = near;
   R.render(scene, cam);
+  ft = ft * .95 + dt * .05; if (++fc % 90 === 0) { const npr = ft > 1 / 40 ? Math.max(.5, pr - .15) : ft < 1 / 57 ? Math.min(Math.min(1.5, devicePixelRatio), pr + .1) : pr; if (Math.abs(npr - pr) > .01) { pr = npr; R.setPixelRatio(pr); resize(); } }
   requestAnimationFrame(frame);
 }
 
