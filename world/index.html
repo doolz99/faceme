@@ -74,7 +74,7 @@ const MAP = [
   '#4.....5#',
   '#.......#',
   '#.......#',
-  '#...6...#',
+  '#...6..7#',
   '#########'];
 const C = 2.2, WH = 2.4;
 const isWall = (x, z) => !MAP[z] || !MAP[z][x] || MAP[z][x] === '#';
@@ -150,7 +150,7 @@ const plainMaskGeo = (() => { const NU = 30, NV = 34, P = [], I = [], UV = [], v
     const cx = (P[a * 3] + P[d * 3]) / 2, cy = (P[a * 3 + 1] + P[d * 3 + 1]) / 2; I.push(a, c, b, b, c, d); }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(UV, 2)); g.setIndex(I); g.computeVertexNormals(); return g; })();
 // painted eyes + mouth: a handful of expressions, drawn in different styles (one per mirror)
-const FACE_STYLES = ['holes', 'cartoon', 'pixel', 'dots', 'scribble', 'anime'];
+const FACE_STYLES = ['holes', 'cartoon', 'pixel', 'dots', 'scribble', 'anime', 'pixtoon'];
 function makePlainMask() { const g = new T.Group(), c = document.createElement('canvas'); c.width = 128; c.height = 168; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
   const mat = new T.MeshStandardMaterial({ color: 0xffffff, map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .55, roughness: .55, flatShading: true, side: T.DoubleSide });
   const m = new T.Mesh(plainMaskGeo, mat); m.frustumCulled = false; g.add(m); g.visible = false; g.userData = { mat, c, x: c.getContext('2d'), t, key: '' }; return g; }
@@ -164,12 +164,13 @@ function exprOf(L, aw, S, A) { const d = (a, b) => Math.hypot(L[a].x - L[b].x, (
   const raw = { eo: (d(159, 145) + d(386, 374)) / 2 / fh, br: (d(105, 159) + d(334, 386)) / 2 / fh, mo: d(13, 14) / fh, mw: d(61, 291) / fh, sm: ((L[13].y + L[14].y) / 2 - (L[61].y + L[291].y) / 2) / aw / fh };
   if (!S.f) { S.f = { ...raw }; S.b = { ...raw }; } for (const k in raw) S.f[k] += (raw[k] - S.f[k]) * .45; const f = S.f, b = S.b;
   if (f.mo < .05) for (const k in raw) b[k] += (f[k] - b[k]) * .004; // learn the resting face only when the mouth is shut
-  const smile = f.sm - b.sm > .022 || f.mw > b.mw * 1.1, frown = f.sm - b.sm < -.018, openL = Math.max(0, Math.min(1, (f.mo - .03) * 7)), lvl = A ? A.lvl : 0, open = Math.max(openL, lvl);
+  const smile = f.sm - b.sm > .022 || f.mw > b.mw * 1.1, frown = f.sm - b.sm < -.018, openL = Math.max(0, Math.min(1, (f.mo - .03) * 7)), lvl = A ? A.lvl : 0, open = Math.min(1, openL + lvl * .25 * Math.min(1, openL * 6));
   const eyes = f.eo < b.eo * .55 ? 'closed' : smile && f.sm - b.sm > .04 ? 'happy' : f.br < b.br * .86 ? 'angry' : (f.eo > b.eo * 1.28 || f.br > b.br * 1.16) ? 'wide' : 'open';
   const now = performance.now(), voiced = lvl > .12; if (voiced) S.vAt = now; let v;
   if (!voiced) v = openL > .3 ? (openL > .6 ? 'AI' : 'O') : now - (S.vAt || 0) < 160 ? 'MBP' : smile ? 'smile' : frown ? 'frown' : 'flat';
+  else if (openL < .08) v = A.sib > .4 ? (f.mw < b.mw * .97 ? 'FV' : 'S') : f.mw < b.mw * .93 ? 'U' : 'MBP'; // lips shut: humming (mm-hmm) stays closed
   else if (A.sib > .4) v = f.mw < b.mw * .97 && openL < .15 ? 'FV' : 'S';
-  else { const wide = f.mw > b.mw * 1.06, narrow = f.mw < b.mw * .93, r = A.f2 / (A.f1 + A.f2 + 1e-6), o = Math.max(openL, lvl * .8);
+  else { const wide = f.mw > b.mw * 1.06, narrow = f.mw < b.mw * .93, r = A.f2 / (A.f1 + A.f2 + 1e-6), o = openL;
     if (narrow || (r < .38 && !wide)) v = o > .35 ? 'O' : 'U';
     else if (wide || r > .62) v = o > .45 ? (smile ? 'grin' : 'AI') : 'E';
     else v = o > .5 ? (smile ? 'grin' : 'AI') : o > .22 ? 'L' : 'S'; }
@@ -177,13 +178,13 @@ function exprOf(L, aw, S, A) { const d = (a, b) => Math.hypot(L[a].x - L[b].x, (
   return { eyes, mouth: v, open: Math.round(Math.min(1, open) * 4) / 4 }; }
 const EYE = [[39, 75], [89, 75]], MOUTH = [64, 122];
 function drawFeatures(x, style, ex, now) { const W = 128, H = 168; x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
-  let k = 1; if (style === 'pixel') { k = .25; x.save(); x.scale(k, k); }
+  const px = style === 'pixel' || style === 'pixtoon'; let k = 1; if (px) { k = style === 'pixel' ? .25 : .3; x.save(); x.scale(k, k); }
   const jit = style === 'scribble' ? (() => { let sd = Math.floor(now / 130) * 9301; return () => { sd = (sd * 9301 + 49297) % 233280; return (sd / 233280 - .5) * 3.2; }; })() : () => 0;
-  const ink = style === 'holes' || style === 'pixel' ? '#111' : '#151515', op = ex.open;
+  const ink = style === 'holes' || px ? '#111' : '#151515', op = ex.open;
   const line = (pts, w, close, fill) => { x.beginPath(); pts.forEach(([px, py], i) => (i ? x.lineTo : x.moveTo).call(x, px + jit(), py + jit())); if (close) x.closePath(); if (fill) { x.fillStyle = fill; x.fill(); } if (w) { x.lineWidth = w; x.lineJoin = x.lineCap = 'round'; x.strokeStyle = ink; x.stroke(); } };
   const ell = (cx, cy, rx, ry, n = 18) => Array.from({ length: n }, (_, i) => [cx + Math.cos(i / n * 6.283) * rx, cy + Math.sin(i / n * 6.283) * ry]);
   const arc = (cx, cy, rx, bend, n = 10) => Array.from({ length: n + 1 }, (_, i) => { const u = i / n * 2 - 1; return [cx + u * rx, cy + bend * (1 - u * u)]; });
-  const solid = style === 'holes' || style === 'pixel', thin = style === 'dots' ? 2.5 : 3.5;
+  const solid = style === 'holes' || px, mSolid = style === 'holes' || style === 'pixel', thin = style === 'dots' ? 2.5 : 3.5;
   EYE.forEach(([cx, cy], s) => { const sg = s ? 1 : -1, e = ex.eyes;
     if (e === 'closed') return line(arc(cx, cy + 1, 12, style === 'anime' ? 4 : 1), solid ? 4 : thin);
     if (e === 'happy') return line(arc(cx, cy + 2, 11, -7), solid ? 5 : thin + 1);
@@ -194,11 +195,11 @@ function drawFeatures(x, style, ex, now) { const W = 128, H = 168; x.setTransfor
     line(pts, thin, true, '#fff'); const pr = e === 'wide' ? 3 : 4.5; line(ell(cx, cy + (e === 'angry' ? 1 : 0), pr, pr, 10), 0, true, ink);
     if (e === 'angry') line([[cx - 14 * sg, cy - 15], [cx + 12 * sg, cy - 8]], thin + 1); if (e === 'wide') line(arc(cx, cy - 15, 12, -4), thin); });
   // mouth: rest / smile / frown, plus cartoon-style sound shapes (visemes)
-  const [X0, Y0] = MOUTH, m = ex.mouth, sz = .8 + .4 * op, lw = solid ? 4.5 : thin, inside = style === 'cartoon' || style === 'scribble' ? '#5a1414' : ink;
-  const teeth = '#fff', tongue = solid ? '#6a6a6a' : '#c55', Q = 1.35;
+  const [X0, Y0] = MOUTH, m = ex.mouth, sz = .8 + .4 * op, lw = mSolid ? 4.5 : thin, inside = style === 'cartoon' || style === 'scribble' || style === 'pixtoon' ? '#5a1414' : ink;
+  const teeth = '#fff', tongue = mSolid ? '#6a6a6a' : '#c55', Q = 1.35;
   const rarc = (rx, bend, p = 2.6, n = 14) => Array.from({ length: n + 1 }, (_, i) => { const u = i / n * 2 - 1; return [X0 + u * rx * Q, Y0 + bend * Q * (1 - Math.abs(u) ** p)]; });
   const shape = (top, bot, rx, p) => [...rarc(rx, top, p), ...rarc(rx, bot, p).reverse()];
-  const fillShape = (pts, extra) => { line(pts, 0, true, inside); if (extra) { x.save(); line(pts, 0, true); x.clip(); extra(); x.restore(); } if (!solid) line(pts, thin, true); };
+  const fillShape = (pts, extra) => { line(pts, 0, true, inside); if (extra) { x.save(); line(pts, 0, true); x.clip(); extra(); x.restore(); } if (!mSolid) line(pts, thin, true); };
   const band = (y, h) => { x.fillStyle = teeth; x.fillRect(X0 - 40, Y0 + y * Q, 80, h * Q); };
   const tng = (y, rx, ry) => line(Array.from({ length: 14 }, (_, i) => [X0 + Math.cos(i / 14 * 6.283) * rx * Q, Y0 + y * Q + Math.sin(i / 14 * 6.283) * ry * Q]), 0, true, tongue);
   if (m === 'flat') line(arc(X0, Y0, 15, 0, 4), lw);
@@ -209,15 +210,16 @@ function drawFeatures(x, style, ex, now) { const W = 128, H = 168; x.setTransfor
   else if (m === 'grin') fillShape(shape(-1, 11 * sz + 4, 16, 4), () => { band(-2, 4); tng(11 * sz + 4, 8, 4); });                     // laughing open smile
   else if (m === 'E') fillShape(shape(-3.5, 4 + 2 * sz, 16, 4), () => { band(-4, 3); band(2 + 2 * sz, 3); });                          // ee: wide, teeth showing
   else if (m === 'O') fillShape(ell(X0, Y0 + 1, 8 * Q, (6 + 2.5 * sz) * Q, 20));                                                                 // oh: round
-  else if (m === 'U') { fillShape(ell(X0, Y0 + 1, 4.5 * Q, 5 * Q, 16)); if (!solid) line(ell(X0, Y0 + 1, 7.5 * Q, 7.5 * Q, 16), thin - 1); }                          // oo / w: puckered
+  else if (m === 'U') { fillShape(ell(X0, Y0 + 1, 4.5 * Q, 5 * Q, 16)); if (!mSolid) line(ell(X0, Y0 + 1, 7.5 * Q, 7.5 * Q, 16), thin - 1); }                          // oo / w: puckered
   else if (m === 'FV') fillShape(shape(-3, 2.5, 13, 3), () => band(-3.5, 3.6));                                                          // f / v: teeth on lip
   else if (m === 'L') fillShape(shape(-4, 8 * sz + 2, 12, 3), () => tng(-1, 5, 5));                                                     // l / th: tongue up
   else fillShape(shape(-3, 3.5, 15, 5), () => { band(-3, 2.6); band(.6, 2.6); });                                                        // s / t / k etc: clenched teeth
-  if (style === 'pixel') { x.restore(); const im = x.getImageData(0, 0, W * k, H * k); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); const tmp = paintFace.tmp || (paintFace.tmp = document.createElement('canvas')); tmp.width = W * k; tmp.height = H * k;
-    const tx = tmp.getContext('2d'); tx.putImageData(im, 0, 0); const id = tx.getImageData(0, 0, tmp.width, tmp.height); for (let i = 0; i < id.data.length; i += 4) { const v = id.data[i] < 170 ? 17 : 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; } tx.putImageData(id, 0, 0);
+  if (px) { x.restore(); const im = x.getImageData(0, 0, W * k, H * k); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); const tmp = paintFace.tmp || (paintFace.tmp = document.createElement('canvas')); tmp.width = W * k; tmp.height = H * k;
+    const tx = tmp.getContext('2d'); tx.putImageData(im, 0, 0); const id = tx.getImageData(0, 0, tmp.width, tmp.height); if (style === 'pixel') for (let i = 0; i < id.data.length; i += 4) { const v = id.data[i] < 170 ? 17 : 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; }
+    else { const PAL = [[255, 255, 255], [17, 17, 17], [90, 20, 20], [204, 85, 85]]; for (let i = 0; i < id.data.length; i += 4) { const r0 = id.data[i], g0 = id.data[i + 1], b0 = id.data[i + 2]; if (Math.max(r0, g0, b0) - Math.min(r0, g0, b0) < 45) { const v = (r0 + g0 + b0) / 3 < 150 ? 17 : 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; continue; } let bi = 0, bd = 1e9; PAL.forEach((c, k) => { const dd = (id.data[i] - c[0]) ** 2 + (id.data[i + 1] - c[1]) ** 2 + (id.data[i + 2] - c[2]) ** 2; if (dd < bd) { bd = dd; bi = k; } }); id.data[i] = PAL[bi][0]; id.data[i + 1] = PAL[bi][1]; id.data[i + 2] = PAL[bi][2]; } } tx.putImageData(id, 0, 0);
     x.imageSmoothingEnabled = false; x.drawImage(tmp, 0, 0, W, H); x.imageSmoothingEnabled = true; } }
 function paintFace(pm, style, ex, now) { const u = pm.userData, key = style + ex.eyes + ex.mouth + ex.open + (style === 'scribble' ? Math.floor(now / 130) : '');
-  if (key === u.key) return; u.key = key; u.t.magFilter = style === 'pixel' ? T.NearestFilter : T.LinearFilter; drawFeatures(u.x, style, ex, now); u.t.needsUpdate = true; }
+  if (key === u.key) return; u.key = key; u.t.magFilter = style === 'pixel' || style === 'pixtoon' ? T.NearestFilter : T.LinearFilter; drawFeatures(u.x, style, ex, now); u.t.needsUpdate = true; }
 // mic loudness 0..1 from an analyser
 const levelBuf = new Float32Array(512);
 function levelOf(an) { an.getFloatTimeDomainData(levelBuf); let s = 0; for (let i = 0; i < levelBuf.length; i++) s += levelBuf[i] * levelBuf[i]; return Math.min(1, Math.max(0, (Math.sqrt(s / levelBuf.length) - .012) * 9)); }
@@ -367,7 +369,7 @@ const mirrors = []; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { co
 const labelSprite = txt => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d'); x.font = 'bold 30px Tahoma, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
   const w = x.measureText(txt).width + 24; x.fillStyle = '#c0c0c0'; x.fillRect(128 - w / 2, 10, w, 44); x.fillStyle = '#fff'; x.fillRect(128 - w / 2, 10, w, 2); x.fillRect(128 - w / 2, 10, 2, 44); x.fillStyle = '#404040'; x.fillRect(128 - w / 2, 52, w, 2); x.fillRect(128 + w / 2 - 2, 10, 2, 44);
   x.fillStyle = '#000'; x.fillText(txt, 128, 33); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const sp = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); sp.scale.set(1.6, .4, 1); return sp; };
-let myStyle = 'holes', myExS = {}, myEx = { eyes: 'open', mouth: 'flat', open: 0 };
+let myStyle = 'pixtoon', myExS = {}, myEx = { eyes: 'open', mouth: 'flat', open: 0 };
 const floors = []; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (!isWall(x, z)) floors.push({ x, z });
 mirrors.forEach(mr => { const g = makeMask(), lb = labelSprite(mr.style.toUpperCase()); lb.position.y = -1.25; g.add(lb); masks.push({ g, x: mr.x, z: mr.z, fx: mr.x, fz: mr.z, t: 1, still: true, style: mr.style }); });
 masks.slice(1).forEach(m => { m.g.remove(m.g.userData.light); m.g.userData.light = null; }); // one green light is plenty for phones
@@ -487,7 +489,7 @@ function updatePlayers(now, dt) { let near = 0;
     const hasFace = P.st.mode !== 'orb' && P.L && now - P.faceAt < 1500, hid = P.st.mode === 'hidden';
     if (P.audio) audioFeat(P.audio.an, P.A || (P.A = { lvl: 0, sib: 0, f1: 0, f2: 0 }));
     P.face.visible = hasFace && !hid; P.back.visible = hasFace && !hid; P.hid.visible = hasFace && hid; P.halo.visible = hasFace && !hid;
-    if (hasFace && hid) { posePlain(P.hid, P.L, P.aw || 4 / 3); P.ex = exprOf(P.L, P.aw || 4 / 3, P.exS || (P.exS = {}), P.A); paintFace(P.hid, FACE_STYLES.includes(P.st.fs) ? P.st.fs : 'holes', P.ex, now); }
+    if (hasFace && hid) { posePlain(P.hid, P.L, P.aw || 4 / 3); P.ex = exprOf(P.L, P.aw || 4 / 3, P.exS || (P.exS = {}), P.A); paintFace(P.hid, FACE_STYLES.includes(P.st.fs) ? P.st.fs : 'pixtoon', P.ex, now); }
     const showOrb = !hasFace, pulse = 1 + .12 * Math.sin(now / 300);
     P.orb.visible = P.core.visible = showOrb; P.orb.scale.setScalar(1.2 * pulse); P.core.scale.setScalar(.35 * pulse * (1 + .25 * Math.random()));
     P.light.intensity = hasFace && !hid ? 3 : hid ? 0 : 1.5 * pulse;
