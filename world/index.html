@@ -198,7 +198,7 @@ async function startTracking() {
 // ---------- loop ----------
 function resize() { const w = innerWidth, h = innerHeight - 116 - 26; R.setSize(w, h, false); cvs.style.height = h + 'px'; cvs.style.top = '26px'; cam.aspect = w / h; cam.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
-let ft = 1 / 60, fc = 0, seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
+let hb = null, ft = 1 / 60, fc = 0, seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   // camera feed -> crunchy texture + HUD face
@@ -210,7 +210,14 @@ function frame(now) {
     // auto-exposure: aim the face area at mid-grey
     if ((++expN & 7) === 0) { const d = lx.getImageData(lo.width * .3, lo.height * .2, lo.width * .4, lo.height * .6).data; let sum = 0; for (let i = 0; i < d.length; i += 16) sum += d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; const avg = sum / (d.length / 16);
       gain = Math.max(1, Math.min(4.5, gain * Math.pow(120 / Math.max(8, avg), .35))); }
-    fx.drawImage(lo, (lo.width - lo.height) / 2, 0, lo.height, lo.height, 0, 0, 48, 48);
+    // HUD: crop to the face (from the full camera picture), smoothed, always filling the box
+    if (lastL && now - seenAt < 800) { let x0 = 1, y0 = 1, x1 = 0, y1 = 0; for (let i = 0; i < lastL.length; i += 4) { const q = lastL[i]; if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
+      const pad = .22, bw = (x1 - x0) * (1 + pad * 2), bh = (y1 - y0) * (1 + pad * 2), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 - (y1 - y0) * .04;
+      const t = { cx, cy, w: bw, h: bh }; hb = hb ? { cx: hb.cx + (t.cx - hb.cx) * .3, cy: hb.cy + (t.cy - hb.cy) * .3, w: hb.w + (t.w - hb.w) * .3, h: hb.h + (t.h - hb.h) * .3 } : t; }
+    else if (hb) hb = { cx: hb.cx + (.5 - hb.cx) * .05, cy: hb.cy + (.5 - hb.cy) * .05, w: hb.w + (1 - hb.w) * .05, h: hb.h + (1 - hb.h) * .05 };
+    { const b = hb || { cx: .5, cy: .5, w: 1, h: 1 }; // b is in the mirrored, cropped (det) frame -> map back to video pixels
+      const sx0 = (vw - sw) / 2 + (1 - (b.cx + b.w / 2)) * sw, sy0 = (vh - sh) / 2 + (b.cy - b.h / 2) * sh;
+      fx.save(); fx.imageSmoothingEnabled = true; fx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)}) contrast(1.1)`; fx.translate(48, 0); fx.scale(-1, 1); fx.drawImage(vid, sx0, sy0, b.w * sw, b.h * sh, 0, 0, 48, 48); fx.restore(); }
     if ((trk || lm) && !busy && now - lmTs > 66 && (moved() || now - lmTs > 400)) { lmTs = now;
       if (trk) { busy = true; createImageBitmap(det).then(bm => trk.postMessage({ type: 'frame', bitmap: bm, ts: now }, [bm])).catch(() => { busy = false; }); }
       else try { const r = lm.detectForVideo(det, now); const L = r.faceLandmarks && r.faceLandmarks[0]; if (L) gotFace(L, now); } catch (e) {} }
