@@ -116,7 +116,7 @@ cvs.addEventListener('pointerup', e => { const dx = e.clientX - sx, dy = e.clien
 
 // ---------- camera + face ----------
 const vid = document.createElement('video'); vid.playsInline = true; vid.muted = true;
-const lo = document.createElement('canvas'); lo.width = 72; lo.height = 72; const FA = 4 / 3; let mb = null; const lx = lo.getContext('2d', { willReadFrequently: true });
+const lo = document.createElement('canvas'); lo.width = 72; lo.height = 72; let FA = 4 / 3; let mb = null; const lx = lo.getContext('2d', { willReadFrequently: true });
 const det = document.createElement('canvas'); det.width = 64; det.height = 48; const dx = det.getContext('2d');
 const faceC = document.getElementById('face'), fx = faceC.getContext('2d');
 const tex = new T.CanvasTexture(lo); tex.magFilter = T.NearestFilter; tex.minFilter = T.NearestFilter; tex.colorSpace = T.SRGBColorSpace;
@@ -177,7 +177,7 @@ const hcv = document.createElement('canvas'); hcv.width = 256; hcv.height = 192;
 const hOut = document.createElement('canvas'); hOut.width = 256; hOut.height = 192; const hox = hOut.getContext('2d');
 const hMask = document.createElement('canvas'); hMask.width = 256; hMask.height = 192; const hmx = hMask.getContext('2d');
 const handTex = new T.CanvasTexture(hOut); handTex.colorSpace = T.SRGBColorSpace;
-function featherHands(list) { const Wd = 256, Hd = 192; hmx.clearRect(0, 0, Wd, Hd); hmx.fillStyle = hmx.strokeStyle = '#fff'; hmx.lineCap = hmx.lineJoin = 'round';
+function featherHands(list) { const Wd = hMask.width, Hd = hMask.height; hmx.clearRect(0, 0, Wd, Hd); hmx.fillStyle = hmx.strokeStyle = '#fff'; hmx.lineCap = hmx.lineJoin = 'round';
   list.forEach(H => { const px = i => [H[i].x * Wd, H[i].y * Hd], palm = Math.hypot((H[0].x - H[9].x) * Wd, (H[0].y - H[9].y) * Hd);
     hmx.lineWidth = palm * .3; BONES.forEach(([i, j]) => { hmx.beginPath(); hmx.moveTo(...px(i)); hmx.lineTo(...px(j)); hmx.stroke(); });
     hmx.beginPath(); PALM.forEach((i, k) => k ? hmx.lineTo(...px(i)) : hmx.moveTo(...px(i))); hmx.closePath(); hmx.fill(); hmx.lineWidth = palm * .35; hmx.stroke();
@@ -276,7 +276,8 @@ function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   // camera feed -> crunchy texture + HUD face
   if (vid.readyState >= 2) {
-    const vw = vid.videoWidth, vh = vid.videoHeight, a = FA, sw = Math.min(vw, vh * a), sh = sw / a;
+    const vw = vid.videoWidth, vh = vid.videoHeight, sw = vw, sh = vh;
+    if (Math.abs(FA - vw / vh) > .01) { FA = vw / vh; det.height = Math.max(24, Math.round(det.width / FA)); hcv.height = hOut.height = hMask.height = Math.round(hcv.width / FA); }
     lx.save(); lx.filter = `brightness(${gain.toFixed(2)}) contrast(${(1 + (gain - 1) * .35).toFixed(2)}) saturate(${Math.max(.6, 1.3 - gain * .25).toFixed(2)})`;
     dx.save(); dx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)})`; dx.translate(det.width, 0); dx.scale(-1, 1); dx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, det.width, det.height); dx.restore();
     // mask picture: cropped to just the face, so every pixel goes to the face
@@ -290,7 +291,7 @@ function frame(now) {
     if ((++expN & 7) === 0) { const d = lx.getImageData(lo.width * .2, lo.height * .2, lo.width * .6, lo.height * .6).data; let sum = 0; for (let i = 0; i < d.length; i += 16) sum += d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; const avg = sum / (d.length / 16);
       gain = Math.max(1, Math.min(4.5, gain * Math.pow(120 / Math.max(8, avg), .35))); }
     // HUD: the whole camera view (centre square), mirrored
-    { const side = Math.min(vw, vh); fx.save(); fx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)}) contrast(1.1)`; fx.translate(48, 0); fx.scale(-1, 1); fx.drawImage(vid, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, 48, 48); fx.restore(); }
+    { fx.save(); fx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)}) contrast(1.1)`; fx.translate(faceC.width, 0); fx.scale(-1, 1); fx.drawImage(vid, 0, 0, vw, vh, 0, 0, faceC.width, faceC.height); fx.restore(); }
     if (busy && now - lmTs > 1500) { busy = false; if ((misses += 8) > 45) mainThreadTracking('worker stalled'); }
     if ((trk || lm) && !busy && now - lmTs > 66 && (moved() || now - lmTs > 400)) { lmTs = now;
       if (trk) { busy = true; createImageBitmap(det).then(bm => trk.postMessage({ type: 'frame', bitmap: bm, ts: now }, [bm])).catch(() => { busy = false; }); }
