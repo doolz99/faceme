@@ -112,8 +112,12 @@ const pos = new Float32Array(N * 3), uv = new Float32Array(N * 2);
 maskGeo.setAttribute('position', new T.BufferAttribute(pos, 3)); maskGeo.setAttribute('uv', new T.BufferAttribute(uv, 2));
 const maskMat = new T.MeshBasicMaterial({ map: tex, side: T.DoubleSide, fog: false });
 const wireMat = new T.MeshBasicMaterial({ color: LINE, wireframe: true, transparent: true, opacity: .06, fog: false });
+const haloTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,250,235,1)'); gr.addColorStop(.18, 'rgba(255,190,150,.9)'); gr.addColorStop(.45, 'rgba(255,60,40,.45)'); gr.addColorStop(1, 'rgba(255,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; })();
+const haloMat = new T.SpriteMaterial({ map: haloTex, blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
 function makeMask() { const g = new T.Group(); const m = new T.Mesh(maskGeo, maskMat); const w = new T.Mesh(maskGeo, wireMat); g.add(m, w); g.visible = false; scene.add(g);
-  const l = new T.PointLight(0xff2a1a, 0, 7, 1.6); l.position.set(0, .05, .35); g.add(l); g.userData.light = l; return g; }
+  const h = new T.Sprite(haloMat); h.position.set(0, .05, -.45); h.scale.setScalar(2.4); h.renderOrder = -1; g.add(h); g.userData.halo = h;
+  const l = new T.PointLight(0xff5a3a, 0, 6, 1.4); l.position.set(0, .05, -.5); g.add(l); g.userData.light = l; return g; }
 
 function delaunay(pts) { // Bowyer-Watson, fine for ~478 points once
   const big = [[-10, -10], [10, -10], [0, 10]], P = pts.concat(big), n = pts.length;
@@ -148,21 +152,6 @@ masks.push({ g: makeMask(), x: mirror.x, z: mirror.z, fx: mirror.x, fz: mirror.z
 function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const opts = D.map(([dx, dz]) => ({ x: m.x + dx, z: m.z + dz })).filter(c => !isWall(c.x, c.z) && !(c.x === to.x && c.z === to.z));
   if (!opts.length) return; const c = opts[Math.random() * opts.length | 0]; m.fx = m.x; m.fz = m.z; m.x = c.x; m.z = c.z; m.t = 0; m.next = now + 900 + Math.random() * 1800; }
 
-// glowing eyes + open mouth painted straight into the mask texture (so they glow in the dark)
-const EYE_L = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246], EYE_R = [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466];
-const LIP_I = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191];
-function paintGlow(L, now) {
-  const Wd = lo.width, Hd = lo.height, pt = i => [(1 - L[i].x) * Wd, L[i].y * Hd]; // texture is mirrored
-  const shape = (ids, grow, cy) => { const p = ids.map(pt); let mx = 0, my = 0; p.forEach(q => { mx += q[0]; my += q[1]; }); mx /= p.length; my /= p.length;
-    lx.beginPath(); p.forEach(([x, y], i) => { const X = mx + (x - mx) * grow, Y = my + (y - my) * grow * (cy || 1); i ? lx.lineTo(X, Y) : lx.moveTo(X, Y); }); lx.closePath(); };
-  const flick = .85 + .15 * Math.sin(now / 90); glowLevel = flick;
-  lx.save(); lx.shadowColor = '#ff1a1a'; lx.shadowBlur = 6;
-  [EYE_L, EYE_R].forEach(ids => { shape(ids, 1.0, 1.25); lx.fillStyle = `rgba(255,40,30,${.92 * flick})`; lx.fill(); shape(ids, .45, 1.0); lx.fillStyle = '#ffe6da'; lx.fill(); });
-  const fh = Math.hypot(L[10].x - L[152].x, L[10].y - L[152].y) || .3, gap = Math.hypot(L[13].x - L[14].x, L[13].y - L[14].y) / fh * .3;
-  mouthLevel = Math.max(0, Math.min(1, (gap - .012) * 25));
-  if (gap > .012) { shape(LIP_I, .9); lx.fillStyle = `rgba(255,30,20,${Math.min(1, gap * 25) * flick})`; lx.fill(); }
-  lx.restore();
-}
 // ---------- loop ----------
 function resize() { const w = innerWidth, h = innerHeight - 116; R.setSize(w, h, false); cvs.style.height = h + 'px'; cam.aspect = w / h; cam.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
@@ -181,7 +170,7 @@ function frame(now) {
     fx.drawImage(lo, (lo.width - lo.height) / 2, 0, lo.height, lo.height, 0, 0, 48, 48);
     if (lm) { try { const ts = Math.max(now, lmTs + 1); lmTs = ts; const r = lm.detectForVideo(det, ts); const L = r.faceLandmarks && r.faceLandmarks[0];
       if (L) { const Sm = lastL ? L.map((q, i) => ({ x: lastL[i].x + (q.x - lastL[i].x) * .55, y: lastL[i].y + (q.y - lastL[i].y) * .55, z: lastL[i].z + (q.z - lastL[i].z) * .55 })) : L; updateMask(Sm); lastL = Sm; masks.forEach(m => m.g.visible = true); } } catch (e) {} }
-    if (lastL) paintGlow(lastL, now);
+    if (lastL) { const fh = Math.hypot(lastL[10].x - lastL[152].x, lastL[10].y - lastL[152].y) || .3; mouthLevel = Math.max(0, Math.min(1, (Math.hypot(lastL[13].x - lastL[14].x, lastL[13].y - lastL[14].y) / fh - .04) * 6)); }
     tex.needsUpdate = true;
   }
   // the screen is the light: a dark face pushes the world's palette bright so the screen lights you up
@@ -201,7 +190,9 @@ function frame(now) {
   masks.forEach((m, i) => { wander(m, now); m.t = Math.min(1, m.t + dt / .5); const k = m.t * m.t * (3 - 2 * m.t);
     const q = cellPos(m.fx + (m.x - m.fx) * k, m.fz + (m.z - m.fz) * k); m.g.position.set(q.x, 1.25 + Math.sin(now / 600 + i * 2) * .08, q.z);
     m.g.lookAt(cam.position.x, m.g.position.y, cam.position.z); m.g.scale.setScalar(.55);
-    const L2 = m.g.userData.light; if (L2) { const target = m.g.visible ? (2.2 + mouthLevel * 7) * glowLevel : 0; L2.intensity += (target - L2.intensity) * .3; }
+    const fl = .9 + .1 * Math.sin(now / 110 + i * 3) + mouthLevel * .5;
+    const L2 = m.g.userData.light; if (L2) { const target = m.g.visible ? 3.2 * fl : 0; L2.intensity += (target - L2.intensity) * .3; }
+    const hh = m.g.userData.halo; if (hh) hh.scale.setScalar(2.2 * (.92 + .08 * fl + mouthLevel * .25));
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
   document.getElementById('sNear').textContent = near;
   R.render(scene, cam);
