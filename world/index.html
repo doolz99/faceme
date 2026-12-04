@@ -31,7 +31,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 </head>
 <body>
 <canvas id="gl"></canvas>
-<div id="bar" class="out"><div id="note" class="in">FaceMe World · prototype · the masks are all you for now</div></div>
+<div id="bar" class="out"><div id="note" class="in">FaceMe World · prototype · the masks are all you for now</div><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button></div>
 <div id="pad">
   <button class="up out" id="bF" aria-label="Step forward">▲</button>
   <button class="out" id="bL" aria-label="Turn left">◀</button>
@@ -143,7 +143,7 @@ const haloTex = (() => { const c = document.createElement('canvas'); c.width = c
 const haloMat = new T.SpriteMaterial({ map: haloTex, blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
 function makeMask() { const g = new T.Group(); const m = new T.Mesh(maskGeo, maskMat), bk = new T.Mesh(maskGeo, backMat), w = new T.Mesh(maskGeo, wireMat); g.add(m, bk, w); g.visible = false; scene.add(g);
   const h = new T.Sprite(haloMat); h.position.set(0, .05, -.3); h.scale.setScalar(1.4); h.renderOrder = -1; g.add(h); g.userData.halo = h;
-  const l = new T.PointLight(0x46ff5a, 0, 6, 1.4); l.position.set(0, .05, -.5); g.add(l); g.userData.light = l; return g; }
+  const l = new T.PointLight(0x46ff5a, 0, 6, 1.4); l.position.set(0, .05, -.5); g.add(l); g.userData.light = l; attachHands(g); return g; }
 
 function delaunay(pts) { // Bowyer-Watson, fine for ~478 points once
   const big = [[-10, -10], [10, -10], [0, 10]], P = pts.concat(big), n = pts.length;
@@ -165,11 +165,65 @@ function updateMask(L) {
     ok.forEach(t => { const [a, b, c] = t, cr = (-(pts[b][0]) + pts[a][0]) * (-(pts[c][1]) + pts[a][1]) - (-(pts[b][1]) + pts[a][1]) * (-(pts[c][0]) + pts[a][0]); if (cr < 0) { t[1] = c; t[2] = b; } });
     tri = new Uint16Array(ok.flat()); maskGeo.setIndex(new T.BufferAttribute(tri, 1)); }
   const aw = lo.width / lo.height; let cx = 0, cy = 0; L.forEach(p => { cx += p.x; cy += p.y; }); cx /= N; cy /= N;
-  const fw = Math.hypot(L[454].x - L[234].x, (L[454].y - L[234].y) / aw) || .3, s = .95 / fw;
+  const fw = Math.hypot(L[454].x - L[234].x, (L[454].y - L[234].y) / aw) || .3, s = .95 / fw; faceXf = { cx, cy, s, aw };
   for (let i = 0; i < N; i++) { const p = L[i]; pos[i * 3] = -(p.x - cx) * s; pos[i * 3 + 1] = -(p.y - cy) * s / aw; pos[i * 3 + 2] = -p.z * s; uv[i * 2] = p.x; uv[i * 2 + 1] = 1 - p.y; }
   maskGeo.attributes.position.needsUpdate = true; maskGeo.attributes.uv.needsUpdate = true; maskGeo.computeBoundingSphere();
 }
 
+// ---------- hands: only tracked hard while they're in shot ----------
+const HAND_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+let faceXf = null, handLm = null, handTs = 0, handSeen = 0, handStyle = 'glove', hands = [];
+const hcv = document.createElement('canvas'); hcv.width = 160; hcv.height = 120; const hcx = hcv.getContext('2d');
+const handTex = new T.CanvasTexture(hcv); handTex.colorSpace = T.SRGBColorSpace;
+const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [5, 6], [6, 7], [7, 8], [9, 10], [10, 11], [11, 12], [13, 14], [14, 15], [15, 16], [17, 18], [18, 19], [19, 20]];
+const PALM = [0, 1, 5, 9, 13, 17];
+const gloveMat = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x8a8a86, roughness: .55, flatShading: true, side: T.DoubleSide });
+const realMat = new T.MeshBasicMaterial({ map: handTex, side: T.DoubleSide, fog: false });
+function makeHandGeos() { // per hand: a glove (boxes per bone + palm slab) and a real (strips + palm) geometry
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array((BONES.length * 36 + 6 * 6 + 6 * 6) * 3), 3));
+  const r = new T.BufferGeometry(); r.setAttribute('position', new T.BufferAttribute(new Float32Array((BONES.length * 6 + 4 * 3) * 3), 3)); r.setAttribute('uv', new T.BufferAttribute(new Float32Array((BONES.length * 6 + 4 * 3) * 2), 2));
+  return { g, r }; }
+const handGeos = [makeHandGeos(), makeHandGeos()];
+function attachHands(group) { const out = handGeos.map(h => { const mg = new T.Mesh(h.g, gloveMat), mr = new T.Mesh(h.r, realMat); mg.visible = mr.visible = false; mg.frustumCulled = mr.frustumCulled = false; group.add(mg, mr); return { mg, mr }; }); group.userData.hands = out; }
+const V3 = (x, y, z) => new T.Vector3(x, y, z);
+function toLocal(p) { const f = faceXf; return V3(-(p.x - f.cx) * f.s, -(p.y - f.cy) * f.s / f.aw, -p.z * f.s * 1.2 + .15); }
+function buildHand(k, L) {
+  const P = L.map(toLocal), hs = P[0].distanceTo(P[9]) || .3, w = hs * .12;
+  // glove: a box around each bone + a thick palm
+  const ga = handGeos[k].g.attributes.position.array; let o = 0;
+  const push = v => { ga[o++] = v.x; ga[o++] = v.y; ga[o++] = v.z; };
+  const quad = (a, b, c, d) => { push(a); push(b); push(c); push(a); push(c); push(d); };
+  BONES.forEach(([i, j], bi) => { const a = P[i], b = P[j], d = b.clone().sub(a).normalize(); let u = d.clone().cross(V3(0, 0, 1)); if (u.lengthSq() < 1e-4) u = d.clone().cross(V3(0, 1, 0)); u.normalize(); const v = d.clone().cross(u).normalize();
+    const ww = w * (j % 4 === 0 ? .85 : 1) * (i === 0 ? 1.25 : 1); const c = (p, su, sv) => p.clone().add(u.clone().multiplyScalar(su * ww)).add(v.clone().multiplyScalar(sv * ww));
+    const a00 = c(a, -1, -1), a10 = c(a, 1, -1), a11 = c(a, 1, 1), a01 = c(a, -1, 1), b00 = c(b, -1, -1), b10 = c(b, 1, -1), b11 = c(b, 1, 1), b01 = c(b, -1, 1);
+    quad(a00, a10, b10, b00); quad(a10, a11, b11, b10); quad(a11, a01, b01, b11); quad(a01, a00, b00, b01); quad(a00, a01, a11, a10); quad(b00, b10, b11, b01); });
+  const n = P[5].clone().sub(P[0]).cross(P[17].clone().sub(P[0])).normalize().multiplyScalar(w * 1.1), ctr = PALM.reduce((s2, i) => s2.add(P[i]), V3(0, 0, 0)).multiplyScalar(1 / PALM.length);
+  for (let i = 0; i < PALM.length; i++) { const a = P[PALM[i]], b = P[PALM[(i + 1) % PALM.length]]; push(ctr.clone().add(n)); push(a.clone().add(n)); push(b.clone().add(n)); push(ctr.clone().sub(n)); push(b.clone().sub(n)); push(a.clone().sub(n)); }
+  for (let i = 0; i < PALM.length; i++) { const a = P[PALM[i]], b = P[PALM[(i + 1) % PALM.length]]; quad(a.clone().add(n), a.clone().sub(n), b.clone().sub(n), b.clone().add(n)); }
+  handGeos[k].g.attributes.position.needsUpdate = true; handGeos[k].g.setDrawRange(0, o / 3); handGeos[k].g.computeVertexNormals();
+  // real: a strip of camera picture along each bone + the palm
+  const ra = handGeos[k].r.attributes.position.array, ru = handGeos[k].r.attributes.uv.array; let q = 0, qu = 0;
+  const pv = (x, y, z, ux, uy) => { ra[q++] = x; ra[q++] = y; ra[q++] = z; ru[qu++] = ux; ru[qu++] = 1 - uy; };
+  const img = L, hw = Math.hypot(L[0].x - L[9].x, L[0].y - L[9].y) * .16;
+  BONES.forEach(([i, j]) => { const a = img[i], b = img[j], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1e-6, nx = -dy / l * hw, ny = dx / l * hw;
+    const cs = [[a.x + nx, a.y + ny, a.z], [a.x - nx, a.y - ny, a.z], [b.x - nx, b.y - ny, b.z], [b.x + nx, b.y + ny, b.z]].map(([x, y, z]) => { const v = toLocal({ x, y, z }); return [v.x, v.y, v.z, x, y]; });
+    [0, 1, 2, 0, 2, 3].forEach(t => pv(...cs[t])); });
+  const pc = { x: 0, y: 0, z: 0 }; PALM.forEach(i => { pc.x += img[i].x / 6; pc.y += img[i].y / 6; pc.z += img[i].z / 6; });
+  for (let i = 0; i < 4; i++) { const a = img[PALM[i + 1]], b = img[PALM[(i + 2) % 6]] || img[0]; [pc, a, b].forEach(pp => { const v = toLocal(pp); pv(v.x, v.y, v.z, pp.x, pp.y); }); }
+  handGeos[k].r.attributes.position.needsUpdate = true; handGeos[k].r.attributes.uv.needsUpdate = true; handGeos[k].r.setDrawRange(0, q / 3);
+}
+async function startHands() { try { const v = await import(new URL(VENDOR + 'vision_bundle.mjs', location.href).href); const fs = await v.FilesetResolver.forVisionTasks(new URL(VENDOR + 'wasm', location.href).href);
+  const o = d => ({ baseOptions: { modelAssetPath: HAND_URL, delegate: d }, runningMode: 'VIDEO', numHands: 2 });
+  handLm = await v.HandLandmarker.createFromOptions(fs, o('GPU')).catch(() => v.HandLandmarker.createFromOptions(fs, o('CPU'))); } catch (e) { console.warn('hands unavailable', e); } }
+function trackHands(now, vw, vh, sw, sh) {
+  hcx.save(); hcx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)})`; hcx.translate(160, 0); hcx.scale(-1, 1); hcx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, 160, 120); hcx.restore(); handTex.needsUpdate = true;
+  const active = now - handSeen < 600, gapMs = active ? 66 : 300;
+  if (handLm && faceXf && now - handTs > gapMs) { handTs = now; try { const r = handLm.detectForVideo(hcv, now); hands = (r && r.landmarks) || []; if (hands.length) { handSeen = now; hands.slice(0, 2).forEach((L, k) => buildHand(k, L)); } } catch (e) {} }
+  const show = now - handSeen < 400;
+  masks.forEach(m => (m.g.userData.hands || []).forEach((h, k) => { const on = show && k < hands.length; h.mg.visible = on && handStyle === 'glove'; h.mr.visible = on && handStyle === 'real'; }));
+}
+document.getElementById('handBtn').addEventListener('click', e => { handStyle = handStyle === 'glove' ? 'real' : 'glove'; e.target.textContent = 'Hands: ' + (handStyle === 'glove' ? 'Glove' : 'Real'); });
+addEventListener('keydown', e => { if (e.key.toLowerCase() === 'h') document.getElementById('handBtn').click(); });
 // ---------- masks in the world: one at the mirror spot, a few wanderers ----------
 const masks = [];
 let mirror = null; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (MAP[z][x] === 'M') mirror = { x, z };
@@ -229,6 +283,7 @@ function frame(now) {
       else try { const r = lm.detectForVideo(det, now); const L = r.faceLandmarks && r.faceLandmarks[0]; if (L) gotFace(L, now); } catch (e) {} }
     if (lastL) { const fh = Math.hypot(lastL[10].x - lastL[152].x, lastL[10].y - lastL[152].y) || .3; mouthLevel = Math.max(0, Math.min(1, (Math.hypot(lastL[13].x - lastL[14].x, lastL[13].y - lastL[14].y) / fh - .04) * 6)); }
     tex.needsUpdate = true;
+    trackHands(now, vw, vh, sw, sh);
   }
   drawBack(now);
   // the screen is the light: a dark face pushes the world's palette bright so the screen lights you up
@@ -263,7 +318,7 @@ document.getElementById('go').addEventListener('click', async () => {
   try { vid.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false }); await vid.play(); }
   catch (e) { document.getElementById('msg').style.display = 'none'; document.getElementById('note').textContent = 'no camera (' + e.name + '), walking without a face. Allow the camera and reload to get your mask.'; requestAnimationFrame(frame); return; }
   document.getElementById('msg').style.display = 'none'; requestAnimationFrame(frame);
-  startTracking();
+  startTracking(); startHands();
 });
 </script>
 </body>
