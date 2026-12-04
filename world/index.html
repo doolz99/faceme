@@ -27,6 +27,9 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 #pad button{font-size:18px;color:#000;padding:0}
 #pad button:active{border-color:#404040 #fff #fff #404040;box-shadow:inset 1px 1px #808080}
 #pad .up{grid-column:2}
+#gest{position:fixed;left:0;right:0;top:64px;display:flex;justify-content:center;z-index:6;padding:0 10px;pointer-events:none}#gest>.win{pointer-events:auto}#gest[hidden],#gest [hidden]{display:none!important}
+.gRow{display:flex;gap:4px;min-height:0}.gRow:empty{display:none}.gRow span{flex:1;max-width:46px;height:40px;display:flex;align-items:center;justify-content:center;font-size:24px;background:#fff;border:2px solid;border-color:#404040 #fff #fff #404040}.gRow span.ok{background:#b8ffc8}.gRow span.bad{background:#ffb8b8}.gRow span.cur{outline:2px dashed #000080;outline-offset:-5px}
+#gPad button{font-size:22px;height:40px;padding:0}
 #msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#008080;z-index:5;padding:16px}
 .win{width:min(340px,92vw)}
 .title{background:linear-gradient(90deg,#000080,#1084d0);color:#fff;font-weight:700;padding:3px 4px 3px 6px;display:flex;align-items:center;justify-content:space-between}
@@ -51,10 +54,22 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 </div>
 <form id="sayF" class="out" style="position:fixed;left:8px;bottom:124px;display:flex;gap:4px;padding:4px;width:min(calc(100vw - 194px),340px);box-sizing:border-box"><label for="say" style="position:absolute;left:-9999px">Type</label><input id="say" class="in" autocomplete="off" maxlength="200" placeholder="type… (Enter to send)" style="flex:1;min-width:0;height:24px;font:inherit;padding:0 6px;background:#fff;color:#000;outline:none"><button class="out" style="font:inherit;color:#000;padding:0 10px">Say</button></form>
 <div id="hud" class="out"><span id="ver"></span>
-  <div class="stat"><div class="lcd in" id="sRoom">1</div>HERE</div>
+  <div class="stat"><div class="lcd in" id="sRoom">0</div>SEEN</div>
   <div id="faceBox" class="in" role="img" aria-label="You, as others see you"><video id="faceVid" muted playsinline autoplay aria-hidden="true"></video><canvas id="face" width="96" height="96"></canvas></div>
   <div class="stat"><div class="lcd in" id="sNear">0</div>NEAR</div>
 </div>
+<div id="gest" hidden><div class="win out">
+  <div class="title"><span id="gTitle">SIGN.EXE</span><button class="x out" id="gX" aria-label="Close" style="font:inherit;color:#000;padding:0 5px">✕</button></div>
+  <div class="body" style="display:flex;flex-direction:column;gap:8px">
+    <div id="gMsg" style="line-height:1.35"></div>
+    <div id="gTarget" class="gRow" aria-label="Signs to copy"></div>
+    <div id="gSlots" class="gRow" aria-label="Your signs"></div>
+    <div id="gSee" style="display:flex;align-items:center;gap:8px;font-size:11px;color:#333"><span>seeing:</span><b id="gSeeS" style="font-size:22px;min-width:30px">–</b><div class="in" style="flex:1;height:10px;background:#fff"><div id="gHold" style="height:100%;width:0;background:#000080"></div></div></div>
+    <div id="gPad" role="group" aria-label="Tap a sign instead" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px"></div>
+    <div id="gBar" class="in" style="height:16px;background:#fff" hidden><div id="gBarF" style="height:100%;width:0;background:repeating-linear-gradient(90deg,#000080 0 10px,#c0c0c0 10px 12px)"></div></div>
+    <div id="gBtns" style="display:flex;flex-direction:column;gap:6px"></div>
+  </div>
+</div></div>
 <div id="msg"><div class="win out">
   <div class="title"><span>FACEME_WORLD.EXE</span><span class="x out">✕</span></div>
   <div class="body">
@@ -78,15 +93,15 @@ const MAP = [
   '#................T#',
   '#.......#........T#',
   '#.......#........T#',
-  '#.......###########',
-  '####.##############',
-  '#.............#####',
-  '#.............#####',
-  '#.............#####',
-  '#.............#####',
-  '#.............#####',
-  '#.............#####',
-  '#.............#####',
+  '#.......########.##',
+  '####.###########.##',
+  '#.............#...#',
+  '#.............#...#',
+  '#.............#...#',
+  '#.............#...#',
+  '#.............#...#',
+  '#.............#...#',
+  '#.............#...#',
   '###################'];
 const C = 2.2, WH = 2.4;
 const isWall = (x, z) => !MAP[z] || !MAP[z][x] || MAP[z][x] === '#' || MAP[z][x] === 'T';
@@ -120,7 +135,7 @@ const floorMat = new T.MeshStandardMaterial({ color: 0x8d9298, roughness: 1, fla
 
 
 // ---------- player (grid step) ----------
-let px = 2 + (Math.random() * 5 | 0), pz = 6, dir = 0; // 0=N(-z) 1=E 2=S 3=W
+let px = 16, pz = 14, dir = 0; // 0=N(-z) 1=E 2=S 3=W
 const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 let from = { x: px, z: pz, a: -dir * Math.PI / 2 }, to = { ...from }, tw = 1;
 function move(kind) {
@@ -371,7 +386,7 @@ let handsInWorker = false, handBusy = false;
 function gotHands(list) { handBusy = false; hands = list.map(a => { const L = []; for (let i = 0; i < a.length; i += 3) L.push({ x: a[i], y: a[i + 1], z: a[i + 2] }); return L; });
   if (hands.length) { handSeen = performance.now(); hands.slice(0, 2).forEach((L, k) => buildHand(k, L)); } }
 function trackHands(now, vw, vh, sw, sh) {
-  const active = now - handSeen < 600, gapMs = inRange ? 40 : active ? 66 : 300, due = faceXf && now - handTs > gapMs && (handsInWorker ? !handBusy || now - handTs > 1500 : !!handLm);
+  const active = now - handSeen < 600, gapMs = gestOpen ? 50 : inRange ? 40 : active ? 66 : 300, due = (faceXf || gestOpen) && now - handTs > gapMs && (handsInWorker ? !handBusy || now - handTs > 1500 : !!handLm);
   if (due) { handTs = now; hcx.save(); hcx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)})`; hcx.translate(hcv.width, 0); hcx.scale(-1, 1); hcx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, hcv.width, hcv.height); hcx.restore();
     if (handsInWorker && trk) { handBusy = true; createImageBitmap(hcv).then(bm => trk.postMessage({ type: 'hframe', bitmap: bm, ts: now }, [bm])).catch(() => { handBusy = false; }); }
     else try { const r = handLm.detectForVideo(hcv, now); hands = (r && r.landmarks) || []; if (hands.length) { handSeen = now; hands.slice(0, 2).forEach((L, k) => buildHand(k, L)); } } catch (e) {} }
@@ -512,7 +527,17 @@ document.getElementById('voiceBtn').addEventListener('click', () => { voiceMaske
 async function startMic() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
   try { const raw = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); micAn = actx.createAnalyser(); micAn.fftSize = 1024; actx.createMediaStreamSource(raw).connect(micAn); micStream = await buildVoiceChain(raw); if (room) room.addStream(micStream); }
   catch (e) { document.getElementById('note').textContent = 'mic blocked: others can\'t hear you (allow the mic and reload)'; } }
-function updatePlayers(now, dt) { let near = 0;
+// ---------- perception: you only know what you've seen (or downloaded) ----------
+const SEE_R = 7, known = new Uint8Array(W * H), seeNow = new Uint8Array(W * H), downloaded = new Set(); let seenCount = 0, seeKey = '';
+const areaOf = (x, z) => x >= 15 && z >= 7 ? 'init' : z >= 8 ? 'club' : x >= 8 ? 'range' : 'main';
+const blocks = (x, z) => !MAP[z] || !MAP[z][x] || MAP[z][x] === '#';
+function los(x0, z0, x1, z1) { const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) * 3); for (let i = 1; i < n; i++) { const t = i / n, x = Math.round(x0 + (x1 - x0) * t), z = Math.round(z0 + (z1 - z0) * t); if ((x !== x1 || z !== z1) && blocks(x, z)) return false; } return true; }
+function updateSight() { const key = to.x + ',' + to.z; if (key === seeKey) return; seeKey = key; seeNow.fill(0);
+  for (let z = Math.max(0, to.z - SEE_R); z <= Math.min(H - 1, to.z + SEE_R); z++) for (let x = Math.max(0, to.x - SEE_R); x <= Math.min(W - 1, to.x + SEE_R); x++)
+    if (Math.hypot(x - to.x, z - to.z) <= SEE_R + .3 && los(to.x, to.z, x, z)) { seeNow[z * W + x] = 1; known[z * W + x] = 1; } }
+const canSee = (x, z) => { x = Math.round(x); z = Math.round(z); return x >= 0 && z >= 0 && x < W && z < H && seeNow[z * W + x] === 1; };
+const isKnown = (x, z) => known[z * W + x] === 1 || downloaded.has(areaOf(x, z));
+function updatePlayers(now, dt) { let near = 0; updateSight(); seenCount = 0;
   if (actx) { const L = actx.listener, fwd = [Math.sin(-cam.rotation.y) * -1, 0, -Math.cos(cam.rotation.y)]; if (L.positionX) { L.positionX.value = cam.position.x; L.positionY.value = cam.position.y; L.positionZ.value = cam.position.z; L.forwardX.value = -Math.sin(cam.rotation.y); L.forwardY.value = 0; L.forwardZ.value = -Math.cos(cam.rotation.y); L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; } }
   players.forEach(P => { P.mt = Math.min(1, (P.mt ?? 1) + dt / .25); const k = P.mt * P.mt * (3 - 2 * P.mt); P.cx = P.fx + (P.st.x - P.fx) * k; P.cz = P.fz + (P.st.z - P.fz) * k;
     const q = cellPos(P.cx, P.cz); P.g.position.set(q.x, 1.25 + Math.sin(now / 600) * .06, q.z);
@@ -529,6 +554,9 @@ function updatePlayers(now, dt) { let near = 0;
     P.said.forEach(sl => { const age = (now - sl.t0) / 1000; sl.sp.visible = age < 4; if (sl.sp.visible) { sl.sp.material.opacity = 1 - age / 4; sl.sp.position.y = (hasFace ? 1.15 : .85) + .35 + age * .45; } });
     const handsOn = hasFace && now - P.handAt < 400; P.hm.forEach((m, k) => m.visible = handsOn && k < P.hands.length);
     const dist = P.g.position.distanceTo(cam.position); if (dist < C * 3) near++;
+    // text only reads when you can actually see them, and fades with distance
+    const seen = canSee(P.cx, P.cz); if (seen) { seenCount++; P.seenAt = now; P.seenX = P.cx; P.seenZ = P.cz; P.seenDir = P.st.dir || 0; }
+    const tk = seen ? Math.max(0, Math.min(1, (SEE_R * C - dist) / (3 * C))) : 0; P.tySp.material.opacity = tk; P.tySp.visible = tk > .02; P.said.forEach(sl => { if (sl.sp.visible) sl.sp.material.opacity *= tk; if (tk <= .02) sl.sp.visible = false; });
     if (P.audio) { P.audio.gain.gain.value = Math.max(0, 1 - dist / (C * 4.5)) ** 1.5; const pn = P.audio.pan; if (pn.positionX) { pn.positionX.value = P.g.position.x; pn.positionY.value = P.g.position.y; pn.positionZ.value = P.g.position.z; } } });
   return near; }
 // ---------- minimap ----------
@@ -538,16 +566,17 @@ mapBox.addEventListener('click', toggleMap); addEventListener('keydown', e => { 
 const MODE_COL = { orb: '#5cff7a', hidden: '#ffffff', face: '#f2b48c' };
 function drawMap(now) { const S = mapC.width, cs = S / Math.max(W, H), ox = (S - W * cs) / 2, oy = (S - H * cs) / 2;
   mx.fillStyle = '#1d1f22'; mx.fillRect(0, 0, S, S);
-  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { mx.fillStyle = isWall(x, z) ? '#3a3e44' : '#9ba1a8'; mx.fillRect(ox + x * cs, oy + z * cs, cs, cs); }
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { if (!isKnown(x, z)) continue; const lit = seeNow[z * W + x] === 1; mx.fillStyle = isWall(x, z) ? (lit ? '#3a3e44' : '#2c2f34') : (lit ? '#9ba1a8' : '#5f646b'); mx.fillRect(ox + x * cs, oy + z * cs, cs, cs); }
   mx.strokeStyle = 'rgba(0,0,0,.35)'; mx.lineWidth = 1; for (let i = 0; i <= W; i++) { mx.beginPath(); mx.moveTo(ox + i * cs + .5, oy); mx.lineTo(ox + i * cs + .5, oy + H * cs); mx.stroke(); } for (let i = 0; i <= H; i++) { mx.beginPath(); mx.moveTo(ox, oy + i * cs + .5); mx.lineTo(ox + W * cs, oy + i * cs + .5); mx.stroke(); }
   // mirror
-  mirrors.forEach(mr => { mx.fillStyle = 'rgba(255,255,255,.7)'; mx.fillRect(ox + mr.x * cs + cs * .3, oy + mr.z * cs + cs * .3, cs * .4, cs * .4); });
+  mirrors.forEach(mr => { if (!isKnown(mr.x, mr.z)) return; mx.fillStyle = 'rgba(255,255,255,.7)'; mx.fillRect(ox + mr.x * cs + cs * .3, oy + mr.z * cs + cs * .3, cs * .4, cs * .4); });
   const dot = (cx, cz, d, col, typing, big) => { const X = ox + (cx + .5) * cs, Y = oy + (cz + .5) * cs, r = cs * (big ? .32 : .26), a = Math.atan2(D[d][1], D[d][0]);
     if (col === MODE_COL.orb) { const g = mx.createRadialGradient(X, Y, 0, X, Y, r * 1.6); g.addColorStop(0, '#fff'); g.addColorStop(.4, col); g.addColorStop(1, 'rgba(92,255,122,0)'); mx.fillStyle = g; mx.beginPath(); mx.arc(X, Y, r * 1.6, 0, 7); mx.fill(); }
     else { mx.fillStyle = col; mx.strokeStyle = '#000'; mx.lineWidth = Math.max(1, cs * .05); mx.beginPath(); mx.arc(X, Y, r, 0, 7); mx.fill(); mx.stroke(); }
     mx.strokeStyle = '#000'; mx.lineWidth = Math.max(1.5, cs * .07); mx.beginPath(); mx.moveTo(X, Y); mx.lineTo(X + Math.cos(a) * r * 1.5, Y + Math.sin(a) * r * 1.5); mx.stroke();
     if (typing) { mx.fillStyle = '#fff'; mx.font = `bold ${Math.round(cs * .4)}px Tahoma`; mx.textAlign = 'left'; mx.textBaseline = 'bottom'; mx.fillText('…', X + r, Y - r * .3); } };
-  players.forEach(P => dot(P.cx, P.cz, P.st.dir || 0, MODE_COL[P.st.mode] || '#ccc', !!P.st.type, false));
+  players.forEach(P => { if (canSee(P.cx, P.cz)) dot(P.cx, P.cz, P.st.dir || 0, MODE_COL[P.st.mode] || '#ccc', !!P.st.type, false);
+    else if (P.seenAt && now - P.seenAt < 8000) { const a = 1 - (now - P.seenAt) / 8000, X = ox + (P.seenX + .5) * cs, Y = oy + (P.seenZ + .5) * cs; mx.globalAlpha = a * .8; mx.strokeStyle = '#d0d4d8'; mx.setLineDash([cs * .12, cs * .1]); mx.lineWidth = Math.max(1, cs * .06); mx.beginPath(); mx.arc(X, Y, cs * .26, 0, 7); mx.stroke(); mx.setLineDash([]); mx.globalAlpha = 1; } });
   // you: a red arrow
   const e2 = tw * tw * (3 - 2 * tw), yx = from.x + (to.x - from.x) * e2, yz = from.z + (to.z - from.z) * e2, X = ox + (yx + .5) * cs, Y = oy + (yz + .5) * cs, ang = -(from.a + (to.a - from.a) * e2) - Math.PI / 2, r = cs * .38;
   mx.save(); mx.translate(X, Y); mx.rotate(ang); mx.fillStyle = '#ff2a2a'; mx.strokeStyle = '#000'; mx.lineWidth = Math.max(1, cs * .06); mx.beginPath(); mx.moveTo(r, 0); mx.lineTo(-r * .7, r * .65); mx.lineTo(-r * .35, 0); mx.lineTo(-r * .7, -r * .65); mx.closePath(); mx.fill(); mx.stroke(); mx.restore(); }
@@ -680,6 +709,90 @@ function updateClub(now, dt) { const pIn = inClub(to.x, to.z), dist = Math.hypot
   beams.forEach((b, k) => { b.rotation.z = Math.sin(now / (700 + k * 130) + k) * .6; b.rotation.x = Math.cos(now / (900 + k * 170) + k * 2) * .45; b.material.color.copy(PAL[(beatN + k) % PAL.length]); b.material.opacity = .08 + kick * .22 + high * .1; });
   // darken the room when you're in it, flash a little on kicks
   if (clubAmt > .01) { _tc.set(0x08090b).lerp(base, kick * .12); scene.background.lerp(_tc, clubAmt); scene.fog.color.copy(scene.background); amb.intensity *= 1 - clubAmt * .55; } }
+// ---------- hand signs: the alphabet for map downloads and your personal sign ----------
+const SIGNS = [['fist', '✊'], ['thumb', '👍'], ['palm', '✋'], ['point', '☝️'], ['peace', '✌️'], ['horns', '🤘'], ['call', '🤙'], ['ok', '👌']], SIGN_E = Object.fromEntries(SIGNS);
+function classifySign(L) { if (!L || L.length < 21) return null; const d = (a, b) => Math.hypot(L[a].x - L[b].x, L[a].y - L[b].y), hs = d(0, 9) || .1;
+  const ext = [[8, 5], [12, 9], [16, 13], [20, 17]].map(([t, m]) => d(t, 0) > d(m, 0) * 1.45), [I, M, Rg, P] = ext, Th = d(4, 9) / hs > .72 && d(4, 5) / hs > .45;
+  if (!I && M && Rg && P && d(4, 8) / hs < .35) return 'ok';
+  if (I && M && Rg && P) return 'palm'; if (I && M && !Rg && !P) return 'peace'; if (I && !M && !Rg && P) return 'horns'; if (I && !M && !Rg && !P) return 'point';
+  if (!I && !M && !Rg && P) return 'call'; if (!I && !M && !Rg && !P) return Th ? 'thumb' : 'fist'; return null; }
+let gestOpen = false, gest = null; const gEl = id => document.getElementById(id);
+gEl('gPad').innerHTML = SIGNS.map(([k, e]) => `<button class="out" data-s="${k}" aria-label="${k}">${e}</button>`).join('');
+gEl('gPad').addEventListener('click', e => { const b = e.target.closest('button'); if (b) acceptSign(b.dataset.s); });
+gEl('gX').addEventListener('click', () => closeGest());
+function showGest(title, msg) { gEl('gTitle').textContent = title; gEl('gMsg').textContent = msg; gEl('gest').hidden = false; gestOpen = true; }
+function closeGest() { gEl('gest').hidden = true; gestOpen = false; gest = null; ['gTarget', 'gSlots', 'gBtns'].forEach(i => gEl(i).innerHTML = ''); gEl('gBar').hidden = true; gEl('gSee').hidden = gEl('gPad').hidden = false; }
+function buttons(list) { gEl('gSee').hidden = gEl('gPad').hidden = true; gEl('gTarget').innerHTML = gEl('gSlots').innerHTML = ''; gEl('gBtns').innerHTML = ''; list.forEach(([t, fn]) => { const b = document.createElement('button'); b.className = 'btn out'; b.style.width = '100%'; b.textContent = t; b.onclick = fn; gEl('gBtns').appendChild(b); }); }
+// ask for a run of signs; with a target it must be copied sign by sign
+function askSigns(title, msg, need, target, done) { showGest(title, msg); gEl('gBtns').innerHTML = ''; gEl('gSee').hidden = gEl('gPad').hidden = false; ensureCamera();
+  gest = { need, target, seq: [], done, hold: null, holdAt: 0, armed: true, last: null }; drawSlots(); }
+function drawSlots(bad) { if (!gest) return; const { need, target, seq } = gest;
+  gEl('gTarget').innerHTML = target ? target.map((k, i) => `<span class="${i < seq.length ? 'ok' : i === seq.length ? 'cur' : ''}">${SIGN_E[k]}</span>`).join('') : '';
+  gEl('gSlots').innerHTML = Array.from({ length: need }, (_, i) => `<span class="${i < seq.length ? 'ok' : i === seq.length ? (bad ? 'bad cur' : 'cur') : ''}">${i < seq.length ? SIGN_E[seq[i]] : ''}</span>`).join(''); }
+function acceptSign(k) { if (!gest || gest.seq.length >= gest.need) return; const { target, seq } = gest;
+  if (target && target[seq.length] !== k) { sfx('empty'); drawSlots(true); return; }
+  seq.push(k); sfx('hit'); drawSlots(); if (seq.length === gest.need) { const g = gest, out = seq.slice(); setTimeout(() => { if (gest === g) g.done(out); }, 350); } }
+function gestTick(now) { if (!gestOpen || !gest) return; const fresh = now - handSeen < 300, k = fresh ? classifySign(hands[0]) : null;
+  gEl('gSeeS').textContent = k ? SIGN_E[k] : '–'; if (!k) { gest.armed = true; gest.hold = null; gEl('gHold').style.width = '0'; return; }
+  if (k !== gest.hold) { gest.hold = k; gest.holdAt = now; } const t = Math.min(1, (now - gest.holdAt) / 450); gEl('gHold').style.width = (t * 100) + '%';
+  if (t >= 1 && (gest.armed || k !== gest.last)) { gest.last = k; gest.armed = false; gest.holdAt = now + 1e9; acceptSign(k); } }
+// ---------- the initiation room: two floor pads ----------
+const PADS = [{ x: 16, z: 10, kind: 'map', label: 'MAP DATA', col: 0x5cff7a }, { x: 16, z: 12, kind: 'sign', label: 'YOUR SIGN', col: 0x7aa8ff }];
+PADS.forEach(pd => { const p = cellPos(pd.x, pd.z), m = new T.Mesh(new T.PlaneGeometry(C * .8, C * .8), new T.MeshBasicMaterial({ color: pd.col, transparent: true, opacity: .55, fog: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(p.x, .02, p.z); scene.add(m); pd.mesh = m;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#c0c0c0'; g.fillRect(0, 0, 256, 64); g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 3); g.fillStyle = '#404040'; g.fillRect(0, 61, 256, 3);
+  g.fillStyle = '#000080'; g.font = 'bold 30px Tahoma, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(pd.label, 128, 34); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
+  const sp = new T.Sprite(new T.SpriteMaterial({ map: t })); sp.scale.set(1.5, .375, 1); sp.position.set(p.x, 1.9, p.z); scene.add(sp); pd.armed = true; });
+function padTick(now) { PADS.forEach(pd => { pd.mesh.material.opacity = .35 + .25 * Math.sin(now / 400 + pd.x); const on = to.x === pd.x && to.z === pd.z && tw >= 1;
+  if (!on) { pd.armed = true; return; } if (!pd.armed || gestOpen) return; pd.armed = false; pd.kind === 'map' ? openMapPad() : openSignPad(); }); }
+const AREAS = ['init', 'main', 'range', 'club'];
+function openMapPad() { if (AREAS.every(a => downloaded.has(a))) { showGest('MAP_DATA.EXE', 'You already have the map for this place.'); buttons([['OK', closeGest]]); return; }
+  const code = Array.from({ length: 4 }, () => SIGNS[Math.random() * SIGNS.length | 0][0]);
+  askSigns('MAP_DATA.EXE', 'Copy the code with your hand, one sign at a time (hold each until the bar fills, drop your hand to repeat one). Or tap them.', 4, code, () => {
+    buttons([]); gEl('gMsg').textContent = 'DOWNLOADING MAP DATA…'; gEl('gBar').hidden = false; let i = 0; const iv = setInterval(() => { i++; gEl('gBarF').style.width = (i * 2.5) + '%';
+      if (i >= 40) { clearInterval(iv); AREAS.forEach(a => downloaded.add(a)); sfx('bull'); gEl('gMsg').textContent = 'Map data installed.'; saveSoon(); setTimeout(closeGest, 1200); } }, 45); }); }
+// ---------- your sign: a save that follows you to any device, kept on public Nostr relays ----------
+const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.nostr.band'], SAVE_D = 'faceme-world-save';
+let signSeq = null, lastSaveKey = '', lastSaveAt = 0, saveTimer = 0, nsLib = null;
+const ns = async () => nsLib || (nsLib = await import(new URL('../vendor/nostr-sign.mjs', location.href).href));
+const te = new TextEncoder(), b64 = u => btoa(String.fromCharCode(...u)), unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function keysFor(seq) { const L = await ns(), sk = L.sha256(te.encode('faceme-world-key:v1:' + seq.join(','))), pk = L.bytesToHex(L.schnorr.getPublicKey(sk));
+  const ek = await crypto.subtle.importKey('raw', L.sha256(te.encode('faceme-world-enc:v1:' + seq.join(','))), 'AES-GCM', false, ['encrypt', 'decrypt']); return { L, sk, pk, ek }; }
+function relayTalk(url, msg, onMsg, ms = 4500) { return new Promise(res => { let ws, done = false; const end = v => { if (done) return; done = true; try { ws.close(); } catch (e) {} res(v); };
+  try { ws = new WebSocket(url); } catch (e) { return res(null); } const to = setTimeout(() => end(null), ms);
+  ws.onopen = () => ws.send(JSON.stringify(msg)); ws.onerror = () => { clearTimeout(to); end(null); }; ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } const r = onMsg(m); if (r !== undefined) { clearTimeout(to); end(r); } }; }); }
+async function fetchSave(seq) { const { pk, ek } = await keysFor(seq); const evs = [];
+  await Promise.all(RELAYS.map(u => relayTalk(u, ['REQ', 'fm', { kinds: [30078], authors: [pk], '#d': [SAVE_D], limit: 1 }], m => { if (m[0] === 'EVENT' && m[2] && m[2].pubkey === pk) evs.push(m[2]); if (m[0] === 'EOSE' || m[0] === 'CLOSED') return true; })));
+  if (!evs.length) return null; evs.sort((a, b) => b.created_at - a.created_at);
+  for (const ev of evs) try { const raw = unb64(ev.content), pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, ek, raw.slice(12)); return JSON.parse(new TextDecoder().decode(pt)); } catch (e) {}
+  return null; }
+async function publishSave(seq, data) { const { L, sk, pk, ek } = await keysFor(seq), iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, ek, te.encode(JSON.stringify(data))));
+  const body = new Uint8Array(12 + ct.length); body.set(iv); body.set(ct, 12);
+  const ev = { pubkey: pk, created_at: Math.floor(Date.now() / 1000), kind: 30078, tags: [['d', SAVE_D]], content: b64(body) };
+  ev.id = L.bytesToHex(L.sha256(te.encode(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content])))); ev.sig = L.bytesToHex(L.schnorr.sign(ev.id, sk));
+  const oks = await Promise.all(RELAYS.map(u => relayTalk(u, ['EVENT', ev], m => m[0] === 'OK' ? !!m[2] : undefined))); return oks.filter(Boolean).length; }
+function packKnown() { const b = new Uint8Array(Math.ceil(known.length / 8)); known.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return b64(b); }
+const saveData = () => ({ v: 1, x: to.x, z: to.z, dir, dl: [...downloaded], k: packKnown(), mode, voice: voiceMasked, hands: handStyle, t: Date.now() });
+function restore(d) { if (!d || !isFinite(d.x) || !isFinite(d.z) || isWall(d.x, d.z)) return false; dir = (d.dir | 0) & 3; to = { x: d.x, z: d.z, a: -dir * Math.PI / 2 }; from = { ...to }; tw = 1; seeKey = '';
+  (d.dl || []).forEach(a => downloaded.add(a)); if (d.k) { const b = unb64(d.k); for (let i = 0; i < known.length; i++) if (b[i >> 3] & (1 << (i & 7))) known[i] = 1; }
+  if (!!d.voice !== voiceMasked) document.getElementById('voiceBtn').click(); if (d.hands && d.hands !== handStyle) document.getElementById('handBtn').click();
+  if (d.mode && d.mode !== mode) { const b = document.querySelector(`.modeB[data-m="${d.mode}"]`); if (b) b.click(); } return true; }
+async function saveNow() { if (!signSeq) return 0; const d = saveData(); lastSaveKey = [d.x, d.z, d.dir, d.dl.length, d.mode, d.voice, d.hands].join(); lastSaveAt = performance.now(); return publishSave(signSeq, d); }
+function saveSoon() { if (!signSeq) return; clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 1500); }
+function saveTick(now) { if (!signSeq || now - lastSaveAt < 20000) return; const d = saveData(); if ([d.x, d.z, d.dir, d.dl.length, d.mode, d.voice, d.hands].join() !== lastSaveKey) saveNow(); else lastSaveAt = now; }
+addEventListener('pagehide', () => { if (signSeq) saveNow(); });
+function openSignPad() {
+  if (signSeq) { showGest('SIGN.EXE', 'Your sign is active: where you are and what you know is saved as you go.'); buttons([['Save now', async () => { gEl('gMsg').textContent = 'Saving…'; const n = await saveNow(); gEl('gMsg').textContent = n ? 'Saved.' : 'Could not reach the relays. Will retry.'; }], ['Forget my sign on this visit', () => { signSeq = null; closeGest(); note('sign forgotten for this visit'); }], ['Close', closeGest]]); return; }
+  showGest('SIGN.EXE', 'Your sign is a run of 5 hand signs. Do it here next time, on any device, to come back to where you left off with what you know.');
+  buttons([['I have a sign', () => askSigns('SIGN.EXE', 'Do your sign.', 5, null, async seq => { buttons([]); gEl('gMsg').textContent = 'Asking the relays…';
+      const d = await fetchSave(seq).catch(() => null); if (d && restore(d)) { signSeq = seq; sfx('bull'); gEl('gMsg').textContent = 'Welcome back.'; setTimeout(closeGest, 1100); } else { gEl('gMsg').textContent = 'Nothing came back for that sign.'; buttons([['Try again', openSignPad], ['Close', closeGest]]); gEl('gMsg').textContent = 'Nothing came back for that sign.'; } })],
+    ['I\'m new: make my sign', () => askSigns('SIGN.EXE', 'Make your sign: any 5 hand signs in a row. Remember them.', 5, null, first => askSigns('SIGN.EXE', 'Now do it again to confirm.', 5, null, async again => {
+      if (again.join() !== first.join()) { gEl('gMsg').textContent = "They didn't match."; buttons([['Start over', openSignPad], ['Close', closeGest]]); gEl('gMsg').textContent = "They didn't match."; return; }
+      buttons([]); gEl('gMsg').textContent = 'Checking that sign is free…'; const taken = await fetchSave(first).catch(() => null);
+      if (taken) { buttons([['Pick another', openSignPad], ['Close', closeGest]]); gEl('gMsg').textContent = 'That sign is already taken. Pick another one.'; return; }
+      signSeq = first; gEl('gMsg').textContent = 'Saving…'; const n = await saveNow(); sfx('bull');
+      gEl('gMsg').textContent = n ? 'Saved. Next time, do your sign here to come back.' : 'Could not reach the relays right now. Your sign is set and will save when they answer.'; buttons([['OK', closeGest]]); gEl('gMsg').textContent = n ? 'Saved. Next time, do your sign here to come back.' : 'Could not reach the relays right now. Your sign is set and will save when they answer.'; })) ],
+    ['Close', closeGest]]); }
 // ---------- head-tilt walking (optional) ----------
 let headWalk = false, headBase = null, headCal = [], headNext = 0;
 const headBtn = document.getElementById('headBtn');
@@ -694,7 +807,7 @@ function headTick(now) { if (!headWalk || !lastL || now - seenAt > 300) return; 
   else if (pt > .07) { move('F'); headNext = now + 260; } else if (pt < -.07) { move('B'); headNext = now + 400; } }
 let lastTypeKey = '', perfN = 0, perfT = 0, hitches = [], perfFps = 0;
 let hb = null, ft = 1 / 60, fc = 0, seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
-const BUILD = 106; // bumped on every push, so you can tell a stale page from a slow fix
+const BUILD = 107; // bumped on every push, so you can tell a stale page from a slow fix
 const verEl = document.getElementById('ver');
 // tap the version line to move tracking between the background worker and the main thread (remembered)
 verEl.addEventListener('click', () => { if (!camOn) return; trkPref = trk ? 'main' : 'bg'; try { localStorage.setItem('fmTrk', trkPref); } catch (e) {}
@@ -761,8 +874,8 @@ function frame(now) {
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
   if (micAn) { audioFeat(micAn, myA); micLevel = myA.lvl; }
   if (lastL && mode === 'hidden') myEx = exprOf(lastL, FA, myExS, micAn ? myA : null);
-  updateRange(now, dt); updateClub(now, dt); headTick(now);
-  near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = players.size + 1;
+  updateRange(now, dt); updateClub(now, dt); headTick(now); gestTick(now); padTick(now); saveTick(now);
+  near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = seenCount;
   document.getElementById('sNear').textContent = near;
   { const cur = Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, key = liveText + (cur ? '|1' : '|0'); if (key !== lastTypeKey) { lastTypeKey = key; drawText(tcx, liveText, cur, 1); typeTex.needsUpdate = true; } }
   R.render(scene, cam); if ((fc & 1) === 0) drawSelfHud(now);
