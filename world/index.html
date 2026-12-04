@@ -68,13 +68,13 @@ const LM_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/
 // ---------- map ----------
 const MAP = [
   '#########',
-  '#1..2..3#',
+  '#...1...#',
   '#.......#',
   '#.......#',
-  '#4.....5#',
   '#.......#',
   '#.......#',
-  '#...6..7#',
+  '#.......#',
+  '#.......#',
   '#########'];
 const C = 2.2, WH = 2.4;
 const isWall = (x, z) => !MAP[z] || !MAP[z][x] || MAP[z][x] === '#';
@@ -150,7 +150,7 @@ const plainMaskGeo = (() => { const NU = 30, NV = 34, P = [], I = [], UV = [], v
     const cx = (P[a * 3] + P[d * 3]) / 2, cy = (P[a * 3 + 1] + P[d * 3 + 1]) / 2; I.push(a, c, b, b, c, d); }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(UV, 2)); g.setIndex(I); g.computeVertexNormals(); return g; })();
 // painted eyes + mouth: a handful of expressions, drawn in different styles (one per mirror)
-const FACE_STYLES = ['holes', 'cartoon', 'pixel', 'dots', 'scribble', 'anime', 'pixtoon'];
+const FACE_STYLES = ['pixtoon'];
 function makePlainMask() { const g = new T.Group(), c = document.createElement('canvas'); c.width = 128; c.height = 168; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
   const mat = new T.MeshStandardMaterial({ color: 0xffffff, map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .55, roughness: .55, flatShading: true, side: T.DoubleSide });
   const m = new T.Mesh(plainMaskGeo, mat); m.frustumCulled = false; g.add(m); g.visible = false; g.userData = { mat, c, x: c.getContext('2d'), t, key: '' }; return g; }
@@ -366,12 +366,9 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'h') document.get
 // ---------- masks in the world: one at the mirror spot, a few wanderers ----------
 const masks = [];
 const mirrors = []; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { const ch = MAP[z][x]; if (ch >= '1' && ch <= '9') mirrors.push({ x, z, style: FACE_STYLES[(+ch - 1) % FACE_STYLES.length] }); }
-const labelSprite = txt => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d'); x.font = 'bold 30px Tahoma, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  const w = x.measureText(txt).width + 24; x.fillStyle = '#c0c0c0'; x.fillRect(128 - w / 2, 10, w, 44); x.fillStyle = '#fff'; x.fillRect(128 - w / 2, 10, w, 2); x.fillRect(128 - w / 2, 10, 2, 44); x.fillStyle = '#404040'; x.fillRect(128 - w / 2, 52, w, 2); x.fillRect(128 + w / 2 - 2, 10, 2, 44);
-  x.fillStyle = '#000'; x.fillText(txt, 128, 33); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const sp = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); sp.scale.set(1.6, .4, 1); return sp; };
 let myStyle = 'pixtoon', myExS = {}, myEx = { eyes: 'open', mouth: 'flat', open: 0 };
 const floors = []; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (!isWall(x, z)) floors.push({ x, z });
-mirrors.forEach(mr => { const g = makeMask(), lb = labelSprite(mr.style.toUpperCase()); lb.position.y = -1.25; g.add(lb); masks.push({ g, x: mr.x, z: mr.z, fx: mr.x, fz: mr.z, t: 1, still: true, style: mr.style }); });
+mirrors.forEach(mr => { const g = makeMask(); masks.push({ g, x: mr.x, z: mr.z, fx: mr.x, fz: mr.z, t: 1, still: true, style: mr.style }); });
 masks.slice(1).forEach(m => { m.g.remove(m.g.userData.light); m.g.userData.light = null; }); // one green light is plenty for phones
 function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const opts = D.map(([dx, dz]) => ({ x: m.x + dx, z: m.z + dz })).filter(c => !isWall(c.x, c.z) && !(c.x === to.x && c.z === to.z));
   if (!opts.length) return; const c = opts[Math.random() * opts.length | 0]; m.fx = m.x; m.fz = m.z; m.x = c.x; m.z = c.z; m.t = 0; m.next = now + 900 + Math.random() * 1800; }
@@ -510,7 +507,7 @@ function drawMap(now) { const S = mapC.width, cs = S / Math.max(W, H), ox = (S -
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { mx.fillStyle = isWall(x, z) ? '#3a3e44' : '#9ba1a8'; mx.fillRect(ox + x * cs, oy + z * cs, cs, cs); }
   mx.strokeStyle = 'rgba(0,0,0,.35)'; mx.lineWidth = 1; for (let i = 0; i <= W; i++) { mx.beginPath(); mx.moveTo(ox + i * cs + .5, oy); mx.lineTo(ox + i * cs + .5, oy + H * cs); mx.stroke(); } for (let i = 0; i <= H; i++) { mx.beginPath(); mx.moveTo(ox, oy + i * cs + .5); mx.lineTo(ox + W * cs, oy + i * cs + .5); mx.stroke(); }
   // mirror
-  mirrors.forEach(mr => { mx.fillStyle = mr.style === myStyle ? '#fff' : 'rgba(255,255,255,.45)'; mx.fillRect(ox + mr.x * cs + cs * .3, oy + mr.z * cs + cs * .3, cs * .4, cs * .4); });
+  mirrors.forEach(mr => { mx.fillStyle = 'rgba(255,255,255,.7)'; mx.fillRect(ox + mr.x * cs + cs * .3, oy + mr.z * cs + cs * .3, cs * .4, cs * .4); });
   const dot = (cx, cz, d, col, typing, big) => { const X = ox + (cx + .5) * cs, Y = oy + (cz + .5) * cs, r = cs * (big ? .32 : .26), a = Math.atan2(D[d][1], D[d][0]);
     if (col === MODE_COL.orb) { const g = mx.createRadialGradient(X, Y, 0, X, Y, r * 1.6); g.addColorStop(0, '#fff'); g.addColorStop(.4, col); g.addColorStop(1, 'rgba(92,255,122,0)'); mx.fillStyle = g; mx.beginPath(); mx.arc(X, Y, r * 1.6, 0, 7); mx.fill(); }
     else { mx.fillStyle = col; mx.strokeStyle = '#000'; mx.lineWidth = Math.max(1, cs * .05); mx.beginPath(); mx.arc(X, Y, r, 0, 7); mx.fill(); mx.stroke(); }
@@ -584,7 +581,6 @@ function frame(now) {
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
   if (micAn) { audioFeat(micAn, myA); micLevel = myA.lvl; }
   if (lastL && mode === 'hidden') myEx = exprOf(lastL, FA, myExS, micAn ? myA : null);
-  { const mr = mirrors.find(q => Math.abs(q.x - to.x) + Math.abs(q.z - to.z) <= 1); if (mr && mr.style !== myStyle) { myStyle = mr.style; document.getElementById('note').textContent = 'wearing ' + myStyle.toUpperCase() + (mode === 'hidden' ? '' : ' (switch to Hidden to see it)'); } }
   near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = players.size + 1;
   document.getElementById('sNear').textContent = near;
   drawText(tcx, liveText, Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, 1); typeTex.needsUpdate = true;
