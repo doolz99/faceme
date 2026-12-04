@@ -68,13 +68,13 @@ const LM_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/
 // ---------- map ----------
 const MAP = [
   '#########',
-  '#...M...#',
+  '#1..2..3#',
   '#.......#',
   '#.......#',
+  '#4.....5#',
   '#.......#',
   '#.......#',
-  '#.......#',
-  '#.......#',
+  '#...6...#',
   '#########'];
 const C = 2.2, WH = 2.4;
 const isWall = (x, z) => !MAP[z] || !MAP[z][x] || MAP[z][x] === '#';
@@ -141,23 +141,65 @@ const hiddenGeo = new T.BufferGeometry(); hiddenGeo.setAttribute('position', mas
 const maskMat = new T.MeshBasicMaterial({ map: tex, side: T.FrontSide, fog: false });
 const hiddenMat = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x8a8a86, roughness: .55, flatShading: true, side: T.DoubleSide });
 // Hidden mode: one fixed mask shape with eye holes that only turns with your head (no face mesh)
-const plainMaskGeo = (() => { const NU = 30, NV = 34, P = [], I = [], vid = [];
+const plainMaskGeo = (() => { const NU = 30, NV = 34, P = [], I = [], UV = [], vid = [];
   const wAt = v => .5 * (v > 0 ? Math.pow(Math.max(0, 1 - v ** 4), .45) : 1 - .55 * v * v), eye = (x, y) => [-.19, .19].some(ex => { const dx = (x - ex) / .125, dy = (y - .07 - .025 * (1 - dx * dx)) / .065; return dx * dx + dy * dy < 1; });
   for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) { const v = 1 - 2 * j / NV, u = -1 + 2 * i / NU, x = u * wAt(v), y = v * .66;
     const z = .3 * Math.sqrt(Math.max(0, 1 - (x / .54) ** 2)) - .06 * v * v + .11 * Math.exp(-((x / .055) ** 2 + ((y + .02) / .15) ** 2)) + .012 * Math.exp(-(((y - .16) / .05) ** 2));
-    vid.push(P.length / 3); P.push(x, y, z); }
+    vid.push(P.length / 3); P.push(x, y, z); UV.push(x + .5, .5 + y / 1.32); }
   for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const a = j * (NU + 1) + i, b = a + 1, c = a + NU + 1, d = c + 1;
-    const cx = (P[a * 3] + P[d * 3]) / 2, cy = (P[a * 3 + 1] + P[d * 3 + 1]) / 2; if (eye(cx, cy)) continue; I.push(a, c, b, b, c, d); }
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); return g; })();
-const eyeGlowMat = () => new T.MeshBasicMaterial({ color: 0x5cff7a, transparent: true, opacity: .3, blending: T.AdditiveBlending, depthWrite: false, fog: false, side: T.DoubleSide });
-function makePlainMask() { const g = new T.Group(), mat = hiddenMat.clone(), m = new T.Mesh(plainMaskGeo, mat), eg = new T.Mesh(new T.PlaneGeometry(.62, .2), eyeGlowMat());
-  eg.position.set(0, .08, .14); m.frustumCulled = eg.frustumCulled = false; g.add(m, eg); g.visible = false; g.userData = { mat, eg }; return g; }
+    const cx = (P[a * 3] + P[d * 3]) / 2, cy = (P[a * 3 + 1] + P[d * 3 + 1]) / 2; I.push(a, c, b, b, c, d); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(UV, 2)); g.setIndex(I); g.computeVertexNormals(); return g; })();
+// painted eyes + mouth: a handful of expressions, drawn in different styles (one per mirror)
+const FACE_STYLES = ['holes', 'cartoon', 'pixel', 'dots', 'scribble', 'anime'];
+function makePlainMask() { const g = new T.Group(), c = document.createElement('canvas'); c.width = 128; c.height = 168; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+  const mat = new T.MeshStandardMaterial({ color: 0xffffff, map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .55, roughness: .55, flatShading: true, side: T.DoubleSide });
+  const m = new T.Mesh(plainMaskGeo, mat); m.frustumCulled = false; g.add(m); g.visible = false; g.userData = { mat, c, x: c.getContext('2d'), t, key: '' }; return g; }
 const _bx = new T.Vector3(), _by = new T.Vector3(), _bz = new T.Vector3(), _bm = new T.Matrix4();
-function posePlain(pm, L, aw, lvl) { // head turn from eye corners + forehead/chin, in the same space writeFace uses
+function posePlain(pm, L, aw) { // head turn from eye corners + forehead/chin, in the same space writeFace uses
   _bx.set(L[263].x - L[33].x, (L[263].y - L[33].y) / aw, L[263].z - L[33].z).normalize();
   _by.set(-(L[10].x - L[152].x), -(L[10].y - L[152].y) / aw, -(L[10].z - L[152].z)).normalize();
-  _bz.crossVectors(_bx, _by).normalize(); _by.crossVectors(_bz, _bx).normalize(); _bm.makeBasis(_bx, _by, _bz); pm.quaternion.setFromRotationMatrix(_bm);
-  const { mat, eg } = pm.userData; mat.emissive.setRGB(.54 - .12 * lvl, .54 + .16 * lvl, .53 - .06 * lvl); eg.material.opacity = .25 + .9 * lvl; eg.scale.setScalar(1 + .25 * lvl); }
+  _bz.crossVectors(_bx, _by).normalize(); _by.crossVectors(_bz, _bx).normalize(); _bm.makeBasis(_bx, _by, _bz); pm.quaternion.setFromRotationMatrix(_bm); }
+// expression from landmarks, relative to each person's own slowly-learned resting face
+function exprOf(L, aw, S, lvl) { const d = (a, b) => Math.hypot(L[a].x - L[b].x, (L[a].y - L[b].y) / aw), fh = d(10, 152) || .3;
+  const raw = { eo: (d(159, 145) + d(386, 374)) / 2 / fh, br: (d(105, 159) + d(334, 386)) / 2 / fh, mo: d(13, 14) / fh, mw: d(61, 291) / fh, sm: ((L[13].y + L[14].y) / 2 - (L[61].y + L[291].y) / 2) / aw / fh };
+  if (!S.f) { S.f = { ...raw }; S.b = { ...raw }; } for (const k in raw) S.f[k] += (raw[k] - S.f[k]) * .45; const f = S.f, b = S.b;
+  if (f.mo < .05) for (const k in raw) b[k] += (f[k] - b[k]) * .004; // learn the resting face only when the mouth is shut
+  const smile = f.sm - b.sm > .022 || f.mw > b.mw * 1.1, frown = f.sm - b.sm < -.018, openL = Math.max(0, Math.min(1, (f.mo - .03) * 7)), open = Math.max(openL, lvl);
+  const eyes = f.eo < b.eo * .55 ? 'closed' : smile && f.sm - b.sm > .04 ? 'happy' : f.br < b.br * .86 ? 'angry' : (f.eo > b.eo * 1.28 || f.br > b.br * 1.16) ? 'wide' : 'open';
+  const mouth = open > .15 ? (openL > .3 && f.mw < b.mw * .93 ? 'o' : smile ? 'grin' : 'open') : smile ? 'smile' : frown ? 'frown' : 'flat';
+  return { eyes, mouth, open: Math.round(Math.min(1, open) * 4) / 4 }; }
+const EYE = [[39, 75], [89, 75]], MOUTH = [64, 122];
+function drawFeatures(x, style, ex, now) { const W = 128, H = 168; x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+  let k = 1; if (style === 'pixel') { k = .25; x.save(); x.scale(k, k); }
+  const jit = style === 'scribble' ? (() => { let sd = Math.floor(now / 130) * 9301; return () => { sd = (sd * 9301 + 49297) % 233280; return (sd / 233280 - .5) * 3.2; }; })() : () => 0;
+  const ink = style === 'holes' || style === 'pixel' ? '#111' : '#151515', op = ex.open;
+  const line = (pts, w, close, fill) => { x.beginPath(); pts.forEach(([px, py], i) => (i ? x.lineTo : x.moveTo).call(x, px + jit(), py + jit())); if (close) x.closePath(); if (fill) { x.fillStyle = fill; x.fill(); } if (w) { x.lineWidth = w; x.lineJoin = x.lineCap = 'round'; x.strokeStyle = ink; x.stroke(); } };
+  const ell = (cx, cy, rx, ry, n = 18) => Array.from({ length: n }, (_, i) => [cx + Math.cos(i / n * 6.283) * rx, cy + Math.sin(i / n * 6.283) * ry]);
+  const arc = (cx, cy, rx, bend, n = 10) => Array.from({ length: n + 1 }, (_, i) => { const u = i / n * 2 - 1; return [cx + u * rx, cy + bend * (1 - u * u)]; });
+  const solid = style === 'holes' || style === 'pixel', thin = style === 'dots' ? 2.5 : 3.5;
+  EYE.forEach(([cx, cy], s) => { const sg = s ? 1 : -1, e = ex.eyes;
+    if (e === 'closed') return line(arc(cx, cy + 1, 12, style === 'anime' ? 4 : 1), solid ? 4 : thin);
+    if (e === 'happy') return line(arc(cx, cy + 2, 11, -7), solid ? 5 : thin + 1);
+    if (style === 'dots') { line(ell(cx, cy, e === 'wide' ? 7 : 5, e === 'wide' ? 7 : 5), 0, true, ink); if (e === 'angry') line([[cx - 11 * sg, cy - 14], [cx + 9 * sg, cy - 8]], 3); return; }
+    if (style === 'anime') { const ry = e === 'wide' ? 17 : 14; line(ell(cx, cy - 2, 10, ry), 3, true, '#fff'); line(ell(cx, cy, 7, ry - 4), 0, true, '#2a2a2a'); x.fillStyle = '#fff'; x.fillRect(cx - 5, cy - 9, 4, 5); x.fillRect(cx + 2, cy + 3, 2, 2); if (e === 'angry') line([[cx - 12 * sg, cy - 22], [cx + 10 * sg, cy - 14]], 4); return; }
+    const ry = e === 'wide' ? 9 : 6, rx = 13; let pts = ell(cx, cy, rx, ry, 20); if (e === 'angry') pts = pts.map(([px, py]) => [px, py < cy ? Math.max(py, cy - ry + (px - cx) * sg * .5 + 3) : py]);
+    if (solid) { line(pts, 0, true, ink); return; }
+    line(pts, thin, true, '#fff'); const pr = e === 'wide' ? 3 : 4.5; line(ell(cx, cy + (e === 'angry' ? 1 : 0), pr, pr, 10), 0, true, ink);
+    if (e === 'angry') line([[cx - 14 * sg, cy - 15], [cx + 12 * sg, cy - 8]], thin + 1); if (e === 'wide') line(arc(cx, cy - 15, 12, -4), thin); });
+  const [mx0, my0] = MOUTH, m = ex.mouth, red = style === 'cartoon' || style === 'scribble' ? '#5a1414' : ink;
+  if (m === 'flat') line(arc(mx0, my0, 15, 0, 4), solid ? 4 : thin);
+  else if (m === 'smile') line(arc(mx0, my0 - 3, 17, 8), solid ? 4.5 : thin);
+  else if (m === 'frown') line(arc(mx0, my0 + 4, 15, -7), solid ? 4.5 : thin);
+  else { const h = 4 + op * 16; let pts;
+    if (m === 'o') pts = ell(mx0, my0 + 2, 7 + op * 2, h * .7 + 3);
+    else if (m === 'grin') pts = [...arc(mx0, my0 - 3, 18, 2, 8), ...arc(mx0, my0 - 3, 18, h + 4, 12).reverse()];
+    else pts = ell(mx0, my0 + 1, 13 + (style === 'anime' ? -5 : 0), h * .55 + 1.5);
+    line(pts, solid ? 0 : thin, true, red); if (!solid && style !== 'dots' && op > .4) { x.save(); x.clip(); line(ell(mx0, my0 + h * .45 + 4, 8, 5), 0, true, '#b44'); x.restore(); } }
+  if (style === 'pixel') { x.restore(); const im = x.getImageData(0, 0, W * k, H * k); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); const tmp = paintFace.tmp || (paintFace.tmp = document.createElement('canvas')); tmp.width = W * k; tmp.height = H * k;
+    const tx = tmp.getContext('2d'); tx.putImageData(im, 0, 0); const id = tx.getImageData(0, 0, tmp.width, tmp.height); for (let i = 0; i < id.data.length; i += 4) { const v = id.data[i] < 170 ? 17 : 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; } tx.putImageData(id, 0, 0);
+    x.imageSmoothingEnabled = false; x.drawImage(tmp, 0, 0, W, H); x.imageSmoothingEnabled = true; } }
+function paintFace(pm, style, ex, now) { const u = pm.userData, key = style + ex.eyes + ex.mouth + ex.open + (style === 'scribble' ? Math.floor(now / 130) : '');
+  if (key === u.key) return; u.key = key; u.t.magFilter = style === 'pixel' ? T.NearestFilter : T.LinearFilter; drawFeatures(u.x, style, ex, now); u.t.needsUpdate = true; }
 // mic loudness 0..1 from an analyser
 const levelBuf = new Float32Array(512);
 function levelOf(an) { an.getFloatTimeDomainData(levelBuf); let s = 0; for (let i = 0; i < levelBuf.length; i++) s += levelBuf[i] * levelBuf[i]; return Math.min(1, Math.max(0, (Math.sqrt(s / levelBuf.length) - .012) * 9)); }
@@ -299,9 +341,14 @@ document.getElementById('handBtn').addEventListener('click', e => { handStyle = 
 addEventListener('keydown', e => { if (e.key.toLowerCase() === 'h') document.getElementById('handBtn').click(); });
 // ---------- masks in the world: one at the mirror spot, a few wanderers ----------
 const masks = [];
-let mirror = null; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (MAP[z][x] === 'M') mirror = { x, z };
+const mirrors = []; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { const ch = MAP[z][x]; if (ch >= '1' && ch <= '9') mirrors.push({ x, z, style: FACE_STYLES[(+ch - 1) % FACE_STYLES.length] }); }
+const labelSprite = txt => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d'); x.font = 'bold 30px Tahoma, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  const w = x.measureText(txt).width + 24; x.fillStyle = '#c0c0c0'; x.fillRect(128 - w / 2, 10, w, 44); x.fillStyle = '#fff'; x.fillRect(128 - w / 2, 10, w, 2); x.fillRect(128 - w / 2, 10, 2, 44); x.fillStyle = '#404040'; x.fillRect(128 - w / 2, 52, w, 2); x.fillRect(128 + w / 2 - 2, 10, 2, 44);
+  x.fillStyle = '#000'; x.fillText(txt, 128, 33); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const sp = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); sp.scale.set(1.6, .4, 1); return sp; };
+let myStyle = 'holes', myExS = {}, myEx = { eyes: 'open', mouth: 'flat', open: 0 };
 const floors = []; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (!isWall(x, z)) floors.push({ x, z });
-masks.push({ g: makeMask(), x: mirror.x, z: mirror.z, fx: mirror.x, fz: mirror.z, t: 1, still: true });
+mirrors.forEach(mr => { const g = makeMask(), lb = labelSprite(mr.style.toUpperCase()); lb.position.y = -1.25; g.add(lb); masks.push({ g, x: mr.x, z: mr.z, fx: mr.x, fz: mr.z, t: 1, still: true, style: mr.style }); });
+masks.slice(1).forEach(m => { m.g.remove(m.g.userData.light); m.g.userData.light = null; }); // one green light is plenty for phones
 function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const opts = D.map(([dx, dz]) => ({ x: m.x + dx, z: m.z + dz })).filter(c => !isWall(c.x, c.z) && !(c.x === to.x && c.z === to.z));
   if (!opts.length) return; const c = opts[Math.random() * opts.length | 0]; m.fx = m.x; m.fz = m.z; m.x = c.x; m.z = c.z; m.t = 0; m.next = now + 900 + Math.random() * 1800; }
 
@@ -377,7 +424,7 @@ async function joinWorld() {
 }
 let lastSt = 0, lastFace = 0, lastTx = 0, lastHand = 0, lastStKey = '';
 function netTick(now, force) { if (!room) return;
-  const d = { x: to.x, z: to.z, dir, mode, type: liveText.slice(0, 200) }, key = JSON.stringify(d);
+  const d = { x: to.x, z: to.z, dir, mode, fs: myStyle, type: liveText.slice(0, 200) }, key = JSON.stringify(d);
   if (force || (now - lastSt > 100 && key !== lastStKey) || now - lastSt > 1000) { sendSt(d); lastSt = now; lastStKey = key; }
   if (mode !== 'orb' && lastL && mb && now - seenAt < 600 && now - lastFace > 120) { sendFace(packFace(lastL, mb)); lastFace = now; }
   if (mode === 'face' && now - lastTx > 200) { lastTx = now; lo.toBlob(b => b && b.arrayBuffer().then(ab => sendTex(new Uint8Array(ab))), 'image/jpeg', .7); }
@@ -417,11 +464,11 @@ function updatePlayers(now, dt) { let near = 0;
     const f = D[P.st.dir || 0]; P.g.lookAt(q.x + f[0], P.g.position.y, q.z + f[1]);
     const hasFace = P.st.mode !== 'orb' && P.L && now - P.faceAt < 1500, hid = P.st.mode === 'hidden';
     if (P.audio) P.level += (levelOf(P.audio.an) - P.level) * .35; const lv = P.level || 0;
-    P.face.visible = hasFace && !hid; P.back.visible = hasFace && !hid; P.hid.visible = hasFace && hid; P.halo.visible = hasFace; P.halo.scale.setScalar(1.3 * (1 + lv * .45));
-    if (hasFace && hid) posePlain(P.hid, P.L, P.aw || 4 / 3, lv);
-    const showOrb = !hasFace, pulse = 1 + .12 * Math.sin(now / 300) + lv * .5;
+    P.face.visible = hasFace && !hid; P.back.visible = hasFace && !hid; P.hid.visible = hasFace && hid; P.halo.visible = hasFace && !hid;
+    if (hasFace && hid) { posePlain(P.hid, P.L, P.aw || 4 / 3); P.ex = exprOf(P.L, P.aw || 4 / 3, P.exS || (P.exS = {}), lv); paintFace(P.hid, FACE_STYLES.includes(P.st.fs) ? P.st.fs : 'holes', P.ex, now); }
+    const showOrb = !hasFace, pulse = 1 + .12 * Math.sin(now / 300);
     P.orb.visible = P.core.visible = showOrb; P.orb.scale.setScalar(1.2 * pulse); P.core.scale.setScalar(.35 * pulse * (1 + .25 * Math.random()));
-    P.light.intensity = hasFace ? 3 * (1 + lv) : 1.5 * pulse;
+    P.light.intensity = hasFace && !hid ? 3 : hid ? 0 : 1.5 * pulse;
     if (P.st.type !== P.lastType) { drawText(P.ty.getContext('2d'), P.st.type || '', !!P.st.type, 1); P.tyTex.needsUpdate = true; P.lastType = P.st.type; }
     P.tySp.position.y = hasFace ? 1.15 : .85;
     P.said.forEach(sl => { const age = (now - sl.t0) / 1000; sl.sp.visible = age < 4; if (sl.sp.visible) { sl.sp.material.opacity = 1 - age / 4; sl.sp.position.y = (hasFace ? 1.15 : .85) + .35 + age * .45; } });
@@ -439,7 +486,7 @@ function drawMap(now) { const S = mapC.width, cs = S / Math.max(W, H), ox = (S -
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { mx.fillStyle = isWall(x, z) ? '#3a3e44' : '#9ba1a8'; mx.fillRect(ox + x * cs, oy + z * cs, cs, cs); }
   mx.strokeStyle = 'rgba(0,0,0,.35)'; mx.lineWidth = 1; for (let i = 0; i <= W; i++) { mx.beginPath(); mx.moveTo(ox + i * cs + .5, oy); mx.lineTo(ox + i * cs + .5, oy + H * cs); mx.stroke(); } for (let i = 0; i <= H; i++) { mx.beginPath(); mx.moveTo(ox, oy + i * cs + .5); mx.lineTo(ox + W * cs, oy + i * cs + .5); mx.stroke(); }
   // mirror
-  if (mirror) { mx.fillStyle = 'rgba(92,255,122,.5)'; mx.fillRect(ox + mirror.x * cs + cs * .3, oy + mirror.z * cs + cs * .3, cs * .4, cs * .4); }
+  mirrors.forEach(mr => { mx.fillStyle = mr.style === myStyle ? '#fff' : 'rgba(255,255,255,.45)'; mx.fillRect(ox + mr.x * cs + cs * .3, oy + mr.z * cs + cs * .3, cs * .4, cs * .4); });
   const dot = (cx, cz, d, col, typing, big) => { const X = ox + (cx + .5) * cs, Y = oy + (cz + .5) * cs, r = cs * (big ? .32 : .26), a = Math.atan2(D[d][1], D[d][0]);
     if (col === MODE_COL.orb) { const g = mx.createRadialGradient(X, Y, 0, X, Y, r * 1.6); g.addColorStop(0, '#fff'); g.addColorStop(.4, col); g.addColorStop(1, 'rgba(92,255,122,0)'); mx.fillStyle = g; mx.beginPath(); mx.arc(X, Y, r * 1.6, 0, 7); mx.fill(); }
     else { mx.fillStyle = col; mx.strokeStyle = '#000'; mx.lineWidth = Math.max(1, cs * .05); mx.beginPath(); mx.arc(X, Y, r, 0, 7); mx.fill(); mx.stroke(); }
@@ -501,17 +548,19 @@ function frame(now) {
     const q = cellPos(m.fx + (m.x - m.fx) * k, m.fz + (m.z - m.fz) * k); m.g.position.set(q.x, 1.25 + Math.sin(now / 600 + i * 2) * .08, q.z);
     m.g.lookAt(cam.position.x, m.g.position.y, cam.position.z); if (!m.still) m.g.rotateY(Math.sin(now / 2600 + i * 2) > .4 ? Math.PI : 0); m.g.scale.setScalar(.55);
     const hasFace = !!lastL && now - seenAt < 1500 && mode !== 'orb';
-    const hid = mode === 'hidden'; m.g.userData.face[0].visible = hasFace && !hid; m.g.userData.face[1].visible = hasFace && !hid; m.g.userData.face[2].visible = hasFace && mode === 'face'; m.g.userData.hiddenMesh.visible = hasFace && hid; if (hasFace && hid) posePlain(m.g.userData.hiddenMesh, lastL, FA, micLevel);
-    const showOrb = mode === 'orb' || !hasFace, pulse = 1 + .12 * Math.sin(now / 300 + i) + (typingPulse > now ? .35 : 0) + micLevel * .5;
+    const hid = mode === 'hidden'; m.g.userData.face[0].visible = hasFace && !hid; m.g.userData.face[1].visible = hasFace && !hid; m.g.userData.face[2].visible = hasFace && mode === 'face'; m.g.userData.hiddenMesh.visible = hasFace && hid; if (hasFace && hid) { posePlain(m.g.userData.hiddenMesh, lastL, FA); paintFace(m.g.userData.hiddenMesh, m.style, myEx, now); }
+    const showOrb = mode === 'orb' || !hasFace, pulse = 1 + .12 * Math.sin(now / 300 + i) + (typingPulse > now ? .35 : 0);
     m.g.userData.orb.forEach((o, k) => { o.visible = showOrb; o.scale.setScalar((k ? .35 : 1.2) * pulse * (1 + (k ? .25 * Math.random() : 0))); });
     m.g.userData.type.position.y = hasFace ? 1.15 : .85;
     m.g.userData.said.forEach(sp => sp.visible = false);
     saidLines.forEach((ln, k) => { const age = (now - ln.t0) / 1000; if (age > 4) return; const sp = m.g.userData.said[ln.slot]; sp.material.map = lineTexs[ln.slot]; sp.visible = true; sp.material.opacity = Math.max(0, 1 - age / 4); sp.position.set(0, (hasFace ? 1.15 : .85) + .35 + age * .45, 0); sp.scale.set(3.6, 1.8, 1), sp.center.set(.5, .25); });
-    const fl = .9 + .1 * Math.sin(now / 110 + i * 3) + mouthLevel * .3 + micLevel * .9;
-    const L2 = m.g.userData.light; if (L2) { const target = hasFace ? 3.2 * fl : 1.6 * (pulse + micLevel * 1.2); L2.intensity += (target - L2.intensity) * .3; }
-    const hh = m.g.userData.halo; if (hh) { hh.visible = hasFace; hh.scale.setScalar(1.3 * (.92 + .08 * fl + mouthLevel * .1 + micLevel * .45)); }
+    const fl = .9 + .1 * Math.sin(now / 110 + i * 3) + mouthLevel * .3;
+    const L2 = m.g.userData.light; if (L2) { const target = hasFace ? (mode === 'hidden' ? 0 : 3.2 * fl) : 1.6 * pulse; L2.intensity += (target - L2.intensity) * .3; }
+    const hh = m.g.userData.halo; if (hh) { hh.visible = hasFace && mode !== 'hidden'; hh.scale.setScalar(1.3 * (.92 + .08 * fl + mouthLevel * .1)); }
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
   if (micAn) micLevel += (levelOf(micAn) - micLevel) * .35;
+  if (lastL && mode === 'hidden') myEx = exprOf(lastL, FA, myExS, micLevel);
+  { const mr = mirrors.find(q => Math.abs(q.x - to.x) + Math.abs(q.z - to.z) <= 1); if (mr && mr.style !== myStyle) { myStyle = mr.style; document.getElementById('note').textContent = 'wearing ' + myStyle.toUpperCase() + (mode === 'hidden' ? '' : ' (switch to Hidden to see it)'); } }
   near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = players.size + 1;
   document.getElementById('sNear').textContent = near;
   drawText(tcx, liveText, Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, 1); typeTex.needsUpdate = true;
