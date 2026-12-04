@@ -27,6 +27,9 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 #pad button{font-size:18px;color:#000;padding:0}
 #pad button:active{border-color:#404040 #fff #fff #404040;box-shadow:inset 1px 1px #808080}
 #pad .up{grid-column:2}
+#void{position:fixed;left:0;right:0;bottom:126px;display:flex;justify-content:center;z-index:5;padding:0 10px}#void[hidden]{display:none}
+body.inVoid #mapBox,body.inVoid #pad,body.inVoid #sayF{visibility:hidden}
+@keyframes gSlide{from{transform:translateX(105vw)}}#gest:not([hidden])>.win{animation:gSlide .38s cubic-bezier(.2,.8,.2,1)}
 #gest{position:fixed;left:0;right:0;top:64px;display:flex;justify-content:center;z-index:6;padding:0 10px;pointer-events:none}#gest>.win{pointer-events:auto}#gest[hidden],#gest [hidden]{display:none!important}
 .gRow{display:flex;gap:4px;min-height:0}.gRow:empty{display:none}.gRow span{flex:1;max-width:46px;height:40px;display:flex;align-items:center;justify-content:center;font-size:24px;background:#fff;border:2px solid;border-color:#404040 #fff #fff #404040}.gRow span.ok{background:#b8ffc8}.gRow span.bad{background:#ffb8b8}.gRow span.cur{outline:2px dashed #000080;outline-offset:-5px}
 #gPad button{font-size:22px;height:40px;padding:0}
@@ -61,13 +64,24 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 <div id="gest" hidden><div class="win out">
   <div class="title"><span id="gTitle">SIGN.EXE</span><button class="x out" id="gX" aria-label="Close" style="font:inherit;color:#000;padding:0 5px">✕</button></div>
   <div class="body" style="display:flex;flex-direction:column;gap:8px">
+    <canvas id="gGal" class="in" height="170" style="width:100%;height:170px;display:block;background:#15171a;touch-action:pan-y" aria-label="The gallery: marks of everyone who banked themselves" hidden></canvas>
     <div id="gMsg" style="line-height:1.35"></div>
+    <label for="gText" style="position:absolute;left:-9999px">A line to leave with your mark</label><input id="gText" class="in" maxlength="80" placeholder="a line to leave with your mark (optional)" style="font:inherit;padding:4px 6px;background:#fff" hidden>
     <div id="gTarget" class="gRow" aria-label="Signs to copy"></div>
     <div id="gSlots" class="gRow" aria-label="Your signs"></div>
     <div id="gSee" style="display:flex;align-items:center;gap:8px;font-size:11px;color:#333"><span>seeing:</span><b id="gSeeS" style="font-size:22px;min-width:30px">–</b><div class="in" style="flex:1;height:10px;background:#fff"><div id="gHold" style="height:100%;width:0;background:#000080"></div></div></div>
     <div id="gPad" role="group" aria-label="Tap a sign instead" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px"></div>
     <div id="gBar" class="in" style="height:16px;background:#fff" hidden><div id="gBarF" style="height:100%;width:0;background:repeating-linear-gradient(90deg,#000080 0 10px,#c0c0c0 10px 12px)"></div></div>
     <div id="gBtns" style="display:flex;flex-direction:column;gap:6px"></div>
+  </div>
+</div></div>
+<div id="void" hidden><div class="win out">
+  <div class="title"><span>THE VOID</span></div>
+  <div class="body" style="display:flex;flex-direction:column;gap:6px">
+    <div id="vMsg" style="line-height:1.35">You're nowhere yet. Watch the recording, do your sign to return to where you banked, or step in as someone new.</div>
+    <button class="btn out" id="vRec" style="width:100%">▶ Watch the recording</button>
+    <button class="btn out" id="vSign" style="width:100%">Do my sign</button>
+    <button class="btn out" id="vNew" style="width:100%">Step in as someone new</button>
   </div>
 </div></div>
 <div id="msg"><div class="win out">
@@ -139,7 +153,7 @@ let px = 16, pz = 14, dir = 0; // 0=N(-z) 1=E 2=S 3=W
 const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 let from = { x: px, z: pz, a: -dir * Math.PI / 2 }, to = { ...from }, tw = 1;
 function move(kind) {
-  if (tw < 1) return;
+  if (tw < 1 || inVoid) return;
   from = { x: to.x, z: to.z, a: to.a };
   if (kind === 'L') { dir = (dir + 3) % 4; to = { ...to, a: to.a + Math.PI / 2 }; }
   else if (kind === 'R') { dir = (dir + 1) % 4; to = { ...to, a: to.a - Math.PI / 2 }; }
@@ -151,7 +165,7 @@ addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (k === 'w' 
 [['bF', 'F'], ['bB', 'B'], ['bL', 'L'], ['bR', 'R']].forEach(([id, k]) => document.getElementById(id).addEventListener('pointerdown', e => { e.preventDefault(); move(k); }));
 // swipe
 let sx = 0, sy = 0; cvs.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; });
-cvs.addEventListener('pointerup', e => { const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.hypot(dx, dy) < 30) { if (inRange) { aimX = e.clientX / innerWidth; aimY = e.clientY / innerHeight; aimHold = performance.now() + 900; shoot(); } return; } if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'R' : 'L'); else move(dy < 0 ? 'F' : 'B'); });
+cvs.addEventListener('pointerup', e => { const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.hypot(dx, dy) < 30) { if (atBank && !gestOpen) { wakeBank(); return; } if (inRange) { aimX = e.clientX / innerWidth; aimY = e.clientY / innerHeight; aimHold = performance.now() + 900; shoot(); } return; } if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'R' : 'L'); else move(dy < 0 ? 'F' : 'B'); });
 
 // ---------- camera + face ----------
 const vid = document.createElement('video'); vid.playsInline = true; vid.muted = true;
@@ -386,7 +400,7 @@ let handsInWorker = false, handBusy = false;
 function gotHands(list) { handBusy = false; hands = list.map(a => { const L = []; for (let i = 0; i < a.length; i += 3) L.push({ x: a[i], y: a[i + 1], z: a[i + 2] }); return L; });
   if (hands.length) { handSeen = performance.now(); hands.slice(0, 2).forEach((L, k) => buildHand(k, L)); } }
 function trackHands(now, vw, vh, sw, sh) {
-  const active = now - handSeen < 600, gapMs = gestOpen ? 50 : inRange ? 40 : active ? 66 : 300, due = (faceXf || gestOpen) && now - handTs > gapMs && (handsInWorker ? !handBusy || now - handTs > 1500 : !!handLm);
+  const active = now - handSeen < 600, gapMs = gestOpen ? 50 : inRange ? 40 : active ? 66 : 300, due = (faceXf || gestOpen || atBank) && now - handTs > gapMs && (handsInWorker ? !handBusy || now - handTs > 1500 : !!handLm);
   if (due) { handTs = now; hcx.save(); hcx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)})`; hcx.translate(hcv.width, 0); hcx.scale(-1, 1); hcx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, hcv.width, hcv.height); hcx.restore();
     if (handsInWorker && trk) { handBusy = true; createImageBitmap(hcv).then(bm => trk.postMessage({ type: 'hframe', bitmap: bm, ts: now }, [bm])).catch(() => { handBusy = false; }); }
     else try { const r = handLm.detectForVideo(hcv, now); hands = (r && r.landmarks) || []; if (hands.length) { handSeen = now; hands.slice(0, 2).forEach((L, k) => buildHand(k, L)); } } catch (e) {} }
@@ -721,7 +735,7 @@ gEl('gPad').innerHTML = SIGNS.map(([k, e]) => `<button class="out" data-s="${k}"
 gEl('gPad').addEventListener('click', e => { const b = e.target.closest('button'); if (b) acceptSign(b.dataset.s); });
 gEl('gX').addEventListener('click', () => closeGest());
 function showGest(title, msg) { gEl('gTitle').textContent = title; gEl('gMsg').textContent = msg; gEl('gest').hidden = false; gestOpen = true; }
-function closeGest() { gEl('gest').hidden = true; gestOpen = false; gest = null; ['gTarget', 'gSlots', 'gBtns'].forEach(i => gEl(i).innerHTML = ''); gEl('gBar').hidden = true; gEl('gSee').hidden = gEl('gPad').hidden = false; }
+function closeGest() { gEl('gGal').hidden = true; gEl('gText').hidden = true; galOpen = false; gEl('gest').hidden = true; gestOpen = false; gest = null; ['gTarget', 'gSlots', 'gBtns'].forEach(i => gEl(i).innerHTML = ''); gEl('gBar').hidden = true; gEl('gSee').hidden = gEl('gPad').hidden = false; }
 function buttons(list) { gEl('gSee').hidden = gEl('gPad').hidden = true; gEl('gTarget').innerHTML = gEl('gSlots').innerHTML = ''; gEl('gBtns').innerHTML = ''; list.forEach(([t, fn]) => { const b = document.createElement('button'); b.className = 'btn out'; b.style.width = '100%'; b.textContent = t; b.onclick = fn; gEl('gBtns').appendChild(b); }); }
 // ask for a run of signs; with a target it must be copied sign by sign
 function askSigns(title, msg, need, target, done) { showGest(title, msg); gEl('gBtns').innerHTML = ''; gEl('gSee').hidden = gEl('gPad').hidden = false; ensureCamera();
@@ -737,23 +751,23 @@ function gestTick(now) { if (!gestOpen || !gest) return; const fresh = now - han
   if (k !== gest.hold) { gest.hold = k; gest.holdAt = now; } const t = Math.min(1, (now - gest.holdAt) / 450); gEl('gHold').style.width = (t * 100) + '%';
   if (t >= 1 && (gest.armed || k !== gest.last)) { gest.last = k; gest.armed = false; gest.holdAt = now + 1e9; acceptSign(k); } }
 // ---------- the initiation room: two floor pads ----------
-const PADS = [{ x: 16, z: 10, kind: 'map', label: 'MAP DATA', col: 0x5cff7a }, { x: 16, z: 12, kind: 'sign', label: 'YOUR SIGN', col: 0x7aa8ff }];
+const PADS = [{ x: 16, z: 10, kind: 'map', label: 'MAP DATA', col: 0x5cff7a }];
 PADS.forEach(pd => { const p = cellPos(pd.x, pd.z), m = new T.Mesh(new T.PlaneGeometry(C * .8, C * .8), new T.MeshBasicMaterial({ color: pd.col, transparent: true, opacity: .55, fog: false }));
   m.rotation.x = -Math.PI / 2; m.position.set(p.x, .02, p.z); scene.add(m); pd.mesh = m;
   const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#c0c0c0'; g.fillRect(0, 0, 256, 64); g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 3); g.fillStyle = '#404040'; g.fillRect(0, 61, 256, 3);
   g.fillStyle = '#000080'; g.font = 'bold 30px Tahoma, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(pd.label, 128, 34); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
   const sp = new T.Sprite(new T.SpriteMaterial({ map: t })); sp.scale.set(1.5, .375, 1); sp.position.set(p.x, 1.9, p.z); scene.add(sp); pd.armed = true; });
 function padTick(now) { PADS.forEach(pd => { pd.mesh.material.opacity = .35 + .25 * Math.sin(now / 400 + pd.x); const on = to.x === pd.x && to.z === pd.z && tw >= 1;
-  if (!on) { pd.armed = true; return; } if (!pd.armed || gestOpen) return; pd.armed = false; pd.kind === 'map' ? openMapPad() : openSignPad(); }); }
+  if (!on) { pd.armed = true; return; } if (!pd.armed || gestOpen) return; pd.armed = false; openMapPad(); }); }
 const AREAS = ['init', 'main', 'range', 'club'];
 function openMapPad() { if (AREAS.every(a => downloaded.has(a))) { showGest('MAP_DATA.EXE', 'You already have the map for this place.'); buttons([['OK', closeGest]]); return; }
   const code = Array.from({ length: 4 }, () => SIGNS[Math.random() * SIGNS.length | 0][0]);
   askSigns('MAP_DATA.EXE', 'Copy the code with your hand, one sign at a time (hold each until the bar fills, drop your hand to repeat one). Or tap them.', 4, code, () => {
     buttons([]); gEl('gMsg').textContent = 'DOWNLOADING MAP DATA…'; gEl('gBar').hidden = false; let i = 0; const iv = setInterval(() => { i++; gEl('gBarF').style.width = (i * 2.5) + '%';
-      if (i >= 40) { clearInterval(iv); AREAS.forEach(a => downloaded.add(a)); sfx('bull'); gEl('gMsg').textContent = 'Map data installed.'; saveSoon(); setTimeout(closeGest, 1200); } }, 45); }); }
+      if (i >= 40) { clearInterval(iv); AREAS.forEach(a => downloaded.add(a)); sfx('bull'); gEl('gMsg').textContent = 'Map data installed. (Bank yourself before you leave to keep it.)'; setTimeout(closeGest, 1200); } }, 45); }); }
 // ---------- your sign: a save that follows you to any device, kept on public Nostr relays ----------
 const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.nostr.band'], SAVE_D = 'faceme-world-save';
-let signSeq = null, lastSaveKey = '', lastSaveAt = 0, saveTimer = 0, nsLib = null;
+let signSeq = null, nsLib = null;
 const ns = async () => nsLib || (nsLib = await import(new URL('../vendor/nostr-sign.mjs', location.href).href));
 const te = new TextEncoder(), b64 = u => btoa(String.fromCharCode(...u)), unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function keysFor(seq) { const L = await ns(), sk = L.sha256(te.encode('faceme-world-key:v1:' + seq.join(','))), pk = L.bytesToHex(L.schnorr.getPublicKey(sk));
@@ -777,22 +791,82 @@ function restore(d) { if (!d || !isFinite(d.x) || !isFinite(d.z) || isWall(d.x, 
   (d.dl || []).forEach(a => downloaded.add(a)); if (d.k) { const b = unb64(d.k); for (let i = 0; i < known.length; i++) if (b[i >> 3] & (1 << (i & 7))) known[i] = 1; }
   if (!!d.voice !== voiceMasked) document.getElementById('voiceBtn').click(); if (d.hands && d.hands !== handStyle) document.getElementById('handBtn').click();
   if (d.mode && d.mode !== mode) { const b = document.querySelector(`.modeB[data-m="${d.mode}"]`); if (b) b.click(); } return true; }
-async function saveNow() { if (!signSeq) return 0; const d = saveData(); lastSaveKey = [d.x, d.z, d.dir, d.dl.length, d.mode, d.voice, d.hands].join(); lastSaveAt = performance.now(); return publishSave(signSeq, d); }
-function saveSoon() { if (!signSeq) return; clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 1500); }
-function saveTick(now) { if (!signSeq || now - lastSaveAt < 20000) return; const d = saveData(); if ([d.x, d.z, d.dir, d.dl.length, d.mode, d.voice, d.hands].join() !== lastSaveKey) saveNow(); else lastSaveAt = now; }
-addEventListener('pagehide', () => { if (signSeq) saveNow(); });
-function openSignPad() {
-  if (signSeq) { showGest('SIGN.EXE', 'Your sign is active: where you are and what you know is saved as you go.'); buttons([['Save now', async () => { gEl('gMsg').textContent = 'Saving…'; const n = await saveNow(); gEl('gMsg').textContent = n ? 'Saved.' : 'Could not reach the relays. Will retry.'; }], ['Forget my sign on this visit', () => { signSeq = null; closeGest(); note('sign forgotten for this visit'); }], ['Close', closeGest]]); return; }
-  showGest('SIGN.EXE', 'Your sign is a run of 5 hand signs. Do it here next time, on any device, to come back to where you left off with what you know.');
-  buttons([['I have a sign', () => askSigns('SIGN.EXE', 'Do your sign.', 5, null, async seq => { buttons([]); gEl('gMsg').textContent = 'Asking the relays…';
-      const d = await fetchSave(seq).catch(() => null); if (d && restore(d)) { signSeq = seq; sfx('bull'); gEl('gMsg').textContent = 'Welcome back.'; setTimeout(closeGest, 1100); } else { gEl('gMsg').textContent = 'Nothing came back for that sign.'; buttons([['Try again', openSignPad], ['Close', closeGest]]); gEl('gMsg').textContent = 'Nothing came back for that sign.'; } })],
-    ['I\'m new: make my sign', () => askSigns('SIGN.EXE', 'Make your sign: any 5 hand signs in a row. Remember them.', 5, null, first => askSigns('SIGN.EXE', 'Now do it again to confirm.', 5, null, async again => {
-      if (again.join() !== first.join()) { gEl('gMsg').textContent = "They didn't match."; buttons([['Start over', openSignPad], ['Close', closeGest]]); gEl('gMsg').textContent = "They didn't match."; return; }
-      buttons([]); gEl('gMsg').textContent = 'Checking that sign is free…'; const taken = await fetchSave(first).catch(() => null);
-      if (taken) { buttons([['Pick another', openSignPad], ['Close', closeGest]]); gEl('gMsg').textContent = 'That sign is already taken. Pick another one.'; return; }
-      signSeq = first; gEl('gMsg').textContent = 'Saving…'; const n = await saveNow(); sfx('bull');
-      gEl('gMsg').textContent = n ? 'Saved. Next time, do your sign here to come back.' : 'Could not reach the relays right now. Your sign is set and will save when they answer.'; buttons([['OK', closeGest]]); gEl('gMsg').textContent = n ? 'Saved. Next time, do your sign here to come back.' : 'Could not reach the relays right now. Your sign is set and will save when they answer.'; })) ],
-    ['Close', closeGest]]); }
+async function saveNow() { if (!signSeq) return 0; return publishSave(signSeq, saveData()); }
+async function signAndSend(seq, tags, content) { const { L, sk, pk } = await keysFor(seq);
+  const ev = { pubkey: pk, created_at: Math.floor(Date.now() / 1000), kind: 30078, tags, content };
+  ev.id = L.bytesToHex(L.sha256(te.encode(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content])))); ev.sig = L.bytesToHex(L.schnorr.sign(ev.id, sk));
+  const oks = await Promise.all(RELAYS.map(u => relayTalk(u, ['EVENT', ev], m => m[0] === 'OK' ? !!m[2] : undefined))); return { n: oks.filter(Boolean).length, pk }; }
+const MARK_D = 'faceme-world-mark', GALLERY_T = 'faceme-world-gallery';
+const publishMark = (seq, data) => signAndSend(seq, [['d', MARK_D], ['t', GALLERY_T]], JSON.stringify(data));
+async function fetchGallery() { const by = new Map();
+  await Promise.all(RELAYS.map(u => relayTalk(u, ['REQ', 'g', { kinds: [30078], '#t': [GALLERY_T], limit: 120 }], m => { if (m[0] === 'EVENT' && m[2]) { const e = m[2], o = by.get(e.pubkey); if (!o || o.created_at < e.created_at) by.set(e.pubkey, e); } if (m[0] === 'EOSE' || m[0] === 'CLOSED') return true; })));
+  const out = []; by.forEach(e => { try { const d = JSON.parse(e.content); if (d && !d.gone && d.ex) out.push({ pk: e.pubkey, ex: d.ex, txt: String(d.txt || '').slice(0, 80), t: e.created_at * 1000 }); } catch (x) {} });
+  return out.sort((a, b) => b.t - a.t).slice(0, 40); }
+// a pixel sigil, unique to each sign (drawn from its public key)
+function drawSigil(g, pk, x0, y0, px) { const hue = parseInt(pk.slice(0, 2), 16) / 255 * 360; g.fillStyle = `hsl(${hue},70%,62%)`;
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (parseInt(pk[2 + r * 3 + c], 16) & 1) { g.fillRect(x0 + c * px, y0 + r * px, px, px); g.fillRect(x0 + (4 - c) * px, y0 + r * px, px, px); } }
+// ---------- the gallery: its own little 3D space inside the bank window ----------
+const galC = gEl('gGal'); let galR = null, galScene = null, galCam = null, galOpen = false, galItems = [], galX = 0, galVX = 0, galDrag = null;
+function galInit() { if (galR) return; galR = new T.WebGLRenderer({ canvas: galC, antialias: false, powerPreference: 'low-power' }); galR.setPixelRatio(Math.min(1.5, devicePixelRatio));
+  galScene = new T.Scene(); galScene.background = new T.Color(0x15171a); galScene.fog = new T.Fog(0x15171a, 3, 11); galScene.add(new T.AmbientLight(0xffffff, .8)); const dl = new T.DirectionalLight(0xffffff, 1.2); dl.position.set(1, 2, 3); galScene.add(dl);
+  const wall = new T.Mesh(new T.PlaneGeometry(200, 6), new T.MeshStandardMaterial({ color: 0x2a2e34, flatShading: true })); wall.position.set(0, 1.6, -.4); galScene.add(wall);
+  const fl = new T.GridHelper(200, 200, 0x3a3f46, 0x23272c); fl.position.y = -.1; galScene.add(fl); galCam = new T.PerspectiveCamera(48, 2, .1, 40);
+  galC.addEventListener('pointerdown', e => { galDrag = { x: e.clientX, g: galX }; galC.setPointerCapture(e.pointerId); });
+  galC.addEventListener('pointermove', e => { if (galDrag) { galX = galDrag.g - (e.clientX - galDrag.x) / galC.clientWidth * 4; galVX = 0; } }); galC.addEventListener('pointerup', () => galDrag = null); }
+function galPlace(list) { galItems.forEach(it => galScene.remove(it.g)); galItems = [];
+  list.forEach((m, i) => { const g = new T.Group(), pm = makePlainMask(); pm.visible = true; pm.scale.setScalar(.85); pm.position.y = 1.85; paintFace(pm, 'pixtoon', m.ex, 0); g.add(pm);
+    const c = document.createElement('canvas'); c.width = 256; c.height = 112; const x = c.getContext('2d'); x.fillStyle = '#c0c0c0'; x.fillRect(0, 0, 256, 112); x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 3); x.fillStyle = '#404040'; x.fillRect(0, 109, 256, 3);
+    x.fillStyle = '#101214'; x.fillRect(8, 10, 92, 92); drawSigil(x, m.pk, 18, 20, 14.4); x.fillStyle = '#000'; x.font = 'bold 15px Tahoma, sans-serif'; x.textBaseline = 'top';
+    const words = (m.txt || '').split(/\s+/), lines = ['']; words.forEach(w => { const t = (lines[lines.length - 1] + ' ' + w).trim(); if (x.measureText(t).width > 140 && lines[lines.length - 1]) lines.push(w); else lines[lines.length - 1] = t; });
+    lines.slice(0, 4).forEach((l, k) => x.fillText(l, 108, 10 + k * 18)); const days = Math.max(0, Math.floor((Date.now() - m.t) / 864e5)); x.fillStyle = '#404040'; x.font = '12px Tahoma, sans-serif'; x.fillText(days ? `away ${days}d` : 'away today', 108, 90);
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const pl = new T.Mesh(new T.PlaneGeometry(1.2, .525), new T.MeshBasicMaterial({ map: t })); pl.position.y = .95; g.add(pl);
+    g.position.x = i * 1.5; galScene.add(g); galItems.push({ g, pm, born: m.mine ? performance.now() : 0, fade: Math.min(.6, days / 60) }); }); }
+function galTick(now, dt) { if (!galOpen || !galR) return; const w = galC.clientWidth | 0, h = galC.clientHeight | 0; if (w && (galC.width !== Math.round(w * galR.getPixelRatio()))) { galR.setSize(w, h, false); galCam.aspect = w / h; galCam.updateProjectionMatrix(); }
+  if (!galDrag) { const max = Math.max(0, (galItems.length - 1) * 1.5); galX += (Math.sin(now / 4000) * .25 + (galX < 0 ? -galX : galX > max ? max - galX : 0) * 2) * dt; }
+  galCam.position.set(galX, 1.55, 3.1); galCam.lookAt(galX, 1.45, 0);
+  galItems.forEach((it, i) => { it.pm.position.y = 1.85 + Math.sin(now / 900 + i) * .04; const k = it.born ? Math.min(1, (now - it.born) / 900) : 1; it.g.scale.setScalar(.2 + .8 * (1 - (1 - k) ** 3)); }); galR.render(galScene, galCam); }
+// ---------- the bank: a terminal on the wall of the first room ----------
+const BANK = { x: 17, z: 13, dir: 1 }; let atBank = false, bankArmed = true, bankHold = 0;
+{ const c = document.createElement('canvas'); c.width = 256; c.height = 192; const g = c.getContext('2d'); g.fillStyle = '#06140a'; g.fillRect(0, 0, 256, 192); g.strokeStyle = '#5cff7a'; g.lineWidth = 4; g.strokeRect(8, 8, 240, 176);
+  g.fillStyle = '#5cff7a'; g.font = 'bold 44px Tahoma, sans-serif'; g.textAlign = 'center'; g.fillText('BANK', 128, 70); g.font = '20px Tahoma, sans-serif'; g.fillText('hold up an open hand', 128, 118); g.font = '34px sans-serif'; g.fillText('✋', 128, 156); g.font = '14px Tahoma, sans-serif'; g.fillText('(or tap the screen)', 128, 178);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const p = cellPos(BANK.x + 1, BANK.z), scr = new T.Mesh(new T.PlaneGeometry(1.2, .9), new T.MeshBasicMaterial({ map: t, fog: false }));
+  scr.position.set(p.x - C / 2 - .03, 1.45, p.z); scr.rotation.y = -Math.PI / 2; scene.add(scr); const fr = new T.Mesh(new T.BoxGeometry(.08, 1.08, 1.38), new T.MeshStandardMaterial({ color: 0x2a2d31, flatShading: true })); fr.position.set(p.x - C / 2 + .02, 1.45, p.z); scene.add(fr); }
+function bankTick(now) { atBank = !inVoid && to.x === BANK.x && to.z === BANK.z && dir === BANK.dir && tw >= 1;
+  if (!atBank || gestOpen) { bankHold = 0; return; } const k = now - handSeen < 300 ? classifySign(hands[0]) : null;
+  if (k !== 'palm') { bankArmed = true; bankHold = 0; return; } if (!bankArmed) return; if (!bankHold) bankHold = now; if (now - bankHold > 600) { bankArmed = false; wakeBank(); } }
+async function wakeBank() { showGest('BANK.EXE', 'The gallery holds everyone who banked themselves. Bank yourself here when you want to leave: your mark hangs here until you come back.'); sfx('reload');
+  gEl('gGal').hidden = false; galInit(); galOpen = true; galPlace([]); buttons([['Bank myself and leave', bankFlow], ['Close', closeGest]]); gEl('gGal').hidden = false;
+  const list = await fetchGallery().catch(() => []); if (galOpen) { galPlace(list); if (!list.length) gEl('gMsg').textContent = 'The gallery is empty (or the relays are quiet). Bank yourself to hang the first mark.'; } }
+function bankFlow() { if (signSeq) return askLine();
+  buttons([['I have a sign', () => askSigns('BANK.EXE', 'Do your sign.', 5, null, async seq => { gEl('gGal').hidden = false; buttons([]); gEl('gMsg').textContent = 'Checking your sign…'; const d = await fetchSave(seq).catch(() => null);
+      if (!d) { buttons([['Make it my sign instead', () => { signSeq = seq; askLine(); }], ['Back', bankFlow]]); gEl('gGal').hidden = false; gEl('gMsg').textContent = 'That sign isn\'t known yet. Use it as your new sign?'; return; } signSeq = seq; askLine(); })],
+    ['Make my sign', () => askSigns('BANK.EXE', 'Make your sign: any 5 hand signs in a row. Remember them: they bring you back.', 5, null, first => askSigns('BANK.EXE', 'Again, to confirm.', 5, null, async again => { gEl('gGal').hidden = false;
+      if (again.join() !== first.join()) { buttons([['Start over', bankFlow]]); gEl('gGal').hidden = false; gEl('gMsg').textContent = "They didn't match."; return; }
+      buttons([]); gEl('gMsg').textContent = 'Checking that sign is free…'; if (await fetchSave(first).catch(() => null)) { buttons([['Pick another', bankFlow]]); gEl('gGal').hidden = false; gEl('gMsg').textContent = 'That sign is taken. Pick another one.'; return; }
+      signSeq = first; askLine(); }))],
+    ['Back', wakeBank]]); gEl('gGal').hidden = false; gEl('gMsg').textContent = 'Your sign is 5 hand signs. It brings you back, on any device.'; }
+function askLine() { buttons([['Deposit and leave', deposit], ['Back', wakeBank]]); gEl('gGal').hidden = false; gEl('gText').hidden = false; gEl('gMsg').textContent = 'Leave a line with your mark (optional). Your face goes up as a mask, with your sigil.'; }
+async function deposit() { const txt = gEl('gText').value.trim().slice(0, 80), ex = { ...myEx }; gEl('gText').hidden = true; buttons([]); gEl('gGal').hidden = false; gEl('gMsg').textContent = 'Depositing…';
+  const [n, mk] = await Promise.all([publishSave(signSeq, saveData()).catch(() => 0), publishMark(signSeq, { v: 1, ex, txt, t: Date.now() }).catch(() => ({ n: 0 }))]);
+  if (!n || !mk.n) { buttons([['Try again', deposit], ['Close', closeGest]]); gEl('gGal').hidden = false; gEl('gMsg').textContent = "The relays didn't answer. Nothing was banked."; return; }
+  sfx('bull'); const list = await fetchGallery().catch(() => []); const mine = { pk: mk.pk, ex, txt, t: Date.now(), mine: true }; galPlace([mine, ...list.filter(m => m.pk !== mk.pk)]); galX = 0;
+  buttons([['Leave', () => { location.href = location.pathname + '?banked=1'; }]]); gEl('gGal').hidden = false; gEl('gMsg').textContent = 'Banked. Your mark hangs in the gallery until you come back.'; }
+// ---------- the void: where everyone arrives ----------
+let inVoid = false, joined = false; const voidScene = new T.Scene(), voidCam = new T.PerspectiveCamera(70, 1, .05, 60);
+{ voidScene.background = new T.Color(0x050607); voidScene.fog = new T.Fog(0x050607, 3, 26); voidScene.add(new T.AmbientLight(0xffffff, .5)); const dl = new T.DirectionalLight(0xffffff, 1); dl.position.set(1, 3, 2); voidScene.add(dl);
+  const gr = new T.GridHelper(120, 120, 0x1f3326, 0x10171a); voidScene.add(gr);
+  const N2 = 260, pts = new Float32Array(N2 * 3); for (let i = 0; i < N2; i++) { pts[i * 3] = (Math.random() - .5) * 30; pts[i * 3 + 1] = Math.random() * 6; pts[i * 3 + 2] = -Math.random() * 26; }
+  const pg = new T.BufferGeometry(); pg.setAttribute('position', new T.BufferAttribute(pts, 3)); voidScene.add(new T.Points(pg, new T.PointsMaterial({ color: 0x5cff7a, size: .05, transparent: true, opacity: .5 }))); }
+const voidFig = makePlainMask(); voidFig.visible = true; voidFig.position.set(0, 1.5, -4); voidScene.add(voidFig); let voidEx = { eyes: 'open', mouth: 'flat', open: 0 };
+function voidTick(now) { if (!inVoid) return; voidCam.aspect = cam.aspect; voidCam.updateProjectionMatrix(); voidCam.position.set(Math.sin(now / 5000) * .5, 1.4, 1.5); voidCam.lookAt(0, 1.4, -4);
+  voidFig.position.y = 1.5 + Math.sin(now / 900) * .08; voidFig.rotation.y = Math.sin(now / 2300) * .3; voidEx.eyes = now % 3200 < 160 ? 'closed' : 'open'; paintFace(voidFig, 'pixtoon', voidEx, now); }
+function enterVoid() { inVoid = true; document.body.classList.add('inVoid'); gEl('void').hidden = false; }
+function exitVoid() { inVoid = false; document.body.classList.remove('inVoid'); gEl('void').hidden = true; seeKey = ''; if (!joined) { joined = true; joinWorld(); } }
+gEl('vNew').addEventListener('click', () => { exitVoid(); note('you stepped in. The BANK is on the wall of this room, for when you leave.'); });
+gEl('vRec').addEventListener('click', () => { gEl('vMsg').textContent = "The recording hasn't been made yet. Soon someone will be standing here to explain."; });
+gEl('vSign').addEventListener('click', () => askSigns('RETURN.EXE', 'Do your sign.', 5, null, async seq => { buttons([]); gEl('gMsg').textContent = 'Reaching for your mark…'; const d = await fetchSave(seq).catch(() => null);
+  if (!d || !restore(d)) { buttons([['Try again', () => gEl('vSign').click()], ['Close', closeGest]]); gEl('gMsg').textContent = 'Nothing came back for that sign.'; return; }
+  signSeq = seq; sfx('bull'); publishMark(seq, { gone: true, t: Date.now() }).catch(() => {}); gEl('gMsg').textContent = 'Your mark comes down off the wall. Welcome back.'; setTimeout(() => { closeGest(); exitVoid(); }, 1300); }));
 // ---------- head-tilt walking (optional) ----------
 let headWalk = false, headBase = null, headCal = [], headNext = 0;
 const headBtn = document.getElementById('headBtn');
@@ -807,7 +881,7 @@ function headTick(now) { if (!headWalk || !lastL || now - seenAt > 300) return; 
   else if (pt > .07) { move('F'); headNext = now + 260; } else if (pt < -.07) { move('B'); headNext = now + 400; } }
 let lastTypeKey = '', perfN = 0, perfT = 0, hitches = [], perfFps = 0;
 let hb = null, ft = 1 / 60, fc = 0, seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
-const BUILD = 107; // bumped on every push, so you can tell a stale page from a slow fix
+const BUILD = 108; // bumped on every push, so you can tell a stale page from a slow fix
 const verEl = document.getElementById('ver');
 // tap the version line to move tracking between the background worker and the main thread (remembered)
 verEl.addEventListener('click', () => { if (!camOn) return; trkPref = trk ? 'main' : 'bg'; try { localStorage.setItem('fmTrk', trkPref); } catch (e) {}
@@ -874,11 +948,11 @@ function frame(now) {
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
   if (micAn) { audioFeat(micAn, myA); micLevel = myA.lvl; }
   if (lastL && mode === 'hidden') myEx = exprOf(lastL, FA, myExS, micAn ? myA : null);
-  updateRange(now, dt); updateClub(now, dt); headTick(now); gestTick(now); padTick(now); saveTick(now);
+  updateRange(now, dt); updateClub(now, dt); headTick(now); gestTick(now); padTick(now); bankTick(now); galTick(now, dt); voidTick(now);
   near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = seenCount;
   document.getElementById('sNear').textContent = near;
   { const cur = Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, key = liveText + (cur ? '|1' : '|0'); if (key !== lastTypeKey) { lastTypeKey = key; drawText(tcx, liveText, cur, 1); typeTex.needsUpdate = true; } }
-  R.render(scene, cam); if ((fc & 1) === 0) drawSelfHud(now);
+  R.render(inVoid ? voidScene : scene, inVoid ? voidCam : cam); if ((fc & 1) === 0) drawSelfHud(now);
   ft = ft * .95 + dt * .05; if (++fc % 90 === 0) { const npr = ft > 1 / 40 ? Math.max(.5, pr - .15) : ft < 1 / 57 ? Math.min(Math.min(1.5, devicePixelRatio), pr + .1) : pr; if (Math.abs(npr - pr) > .01) { pr = npr; R.setPixelRatio(pr); resize(); } }
   requestAnimationFrame(frame);
 }
@@ -897,7 +971,8 @@ modeBtns.forEach(b => b.addEventListener('click', async () => { const next = b.d
   if (next === 'face') revealT = performance.now();
   mode = next; markMode(); }));
 document.getElementById('go').addEventListener('click', async () => {
-  document.getElementById('msg').style.display = 'none'; requestAnimationFrame(frame); document.getElementById('note').textContent = 'joining…'; startMic(); joinWorld(); });
+  document.getElementById('msg').style.display = 'none'; requestAnimationFrame(frame); note('the void'); startMic(); enterVoid(); });
+if (/[?&]banked=1/.test(location.search)) { history.replaceState(null, '', location.pathname); const b = document.querySelector('#msg .body div div:last-child'); if (b) b.innerHTML = '<b>You\'re banked.</b><br><br>Your mark hangs in the gallery. Close this tab, or press Enter to come back in through the void.'; }
 
 </script>
 </body>
