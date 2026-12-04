@@ -45,7 +45,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
   <button class="out" id="bB" aria-label="Step back">▼</button>
   <button class="out" id="bR" aria-label="Turn right">▶</button>
 </div>
-<form id="sayF" class="out" style="position:fixed;left:8px;bottom:124px;display:flex;gap:4px;padding:4px;width:min(calc(100vw - 194px),340px);box-sizing:border-box"><label for="say" style="position:absolute;left:-9999px">Type</label><input id="say" class="in" autocomplete="off" placeholder="type… (Enter to send)" style="flex:1;min-width:0;height:24px;font:inherit;padding:0 6px;background:#fff;color:#000;outline:none"><button class="out" style="font:inherit;color:#000;padding:0 10px">Say</button></form>
+<form id="sayF" class="out" style="position:fixed;left:8px;bottom:124px;display:flex;gap:4px;padding:4px;width:min(calc(100vw - 194px),340px);box-sizing:border-box"><label for="say" style="position:absolute;left:-9999px">Type</label><input id="say" class="in" autocomplete="off" maxlength="200" placeholder="type… (Enter to send)" style="flex:1;min-width:0;height:24px;font:inherit;padding:0 6px;background:#fff;color:#000;outline:none"><button class="out" style="font:inherit;color:#000;padding:0 10px">Say</button></form>
 <div id="hud" class="out">
   <div class="stat"><div class="lcd in" id="sRoom">1</div>HERE</div>
   <canvas id="face" class="in" width="48" height="48"></canvas>
@@ -140,6 +140,28 @@ const LIP_I = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 
 const hiddenGeo = new T.BufferGeometry(); hiddenGeo.setAttribute('position', maskGeo.getAttribute('position')); hiddenGeo.setAttribute('uv', maskGeo.getAttribute('uv'));
 const maskMat = new T.MeshBasicMaterial({ map: tex, side: T.FrontSide, fog: false });
 const hiddenMat = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x8a8a86, roughness: .55, flatShading: true, side: T.DoubleSide });
+// Hidden mode: one fixed mask shape with eye holes that only turns with your head (no face mesh)
+const plainMaskGeo = (() => { const NU = 30, NV = 34, P = [], I = [], vid = [];
+  const wAt = v => .5 * (v > 0 ? Math.pow(Math.max(0, 1 - v ** 4), .45) : 1 - .55 * v * v), eye = (x, y) => [-.19, .19].some(ex => { const dx = (x - ex) / .125, dy = (y - .07 - .025 * (1 - dx * dx)) / .065; return dx * dx + dy * dy < 1; });
+  for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) { const v = 1 - 2 * j / NV, u = -1 + 2 * i / NU, x = u * wAt(v), y = v * .66;
+    const z = .3 * Math.sqrt(Math.max(0, 1 - (x / .54) ** 2)) - .06 * v * v + .11 * Math.exp(-((x / .055) ** 2 + ((y + .02) / .15) ** 2)) + .012 * Math.exp(-(((y - .16) / .05) ** 2));
+    vid.push(P.length / 3); P.push(x, y, z); }
+  for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const a = j * (NU + 1) + i, b = a + 1, c = a + NU + 1, d = c + 1;
+    const cx = (P[a * 3] + P[d * 3]) / 2, cy = (P[a * 3 + 1] + P[d * 3 + 1]) / 2; if (eye(cx, cy)) continue; I.push(a, c, b, b, c, d); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); return g; })();
+const eyeGlowMat = () => new T.MeshBasicMaterial({ color: 0x5cff7a, transparent: true, opacity: .3, blending: T.AdditiveBlending, depthWrite: false, fog: false, side: T.DoubleSide });
+function makePlainMask() { const g = new T.Group(), mat = hiddenMat.clone(), m = new T.Mesh(plainMaskGeo, mat), eg = new T.Mesh(new T.PlaneGeometry(.62, .2), eyeGlowMat());
+  eg.position.set(0, .08, .14); m.frustumCulled = eg.frustumCulled = false; g.add(m, eg); g.visible = false; g.userData = { mat, eg }; return g; }
+const _bx = new T.Vector3(), _by = new T.Vector3(), _bz = new T.Vector3(), _bm = new T.Matrix4();
+function posePlain(pm, L, aw, lvl) { // head turn from eye corners + forehead/chin, in the same space writeFace uses
+  _bx.set(L[263].x - L[33].x, (L[263].y - L[33].y) / aw, L[263].z - L[33].z).normalize();
+  _by.set(-(L[10].x - L[152].x), -(L[10].y - L[152].y) / aw, -(L[10].z - L[152].z)).normalize();
+  _bz.crossVectors(_bx, _by).normalize(); _by.crossVectors(_bz, _bx).normalize(); _bm.makeBasis(_bx, _by, _bz); pm.quaternion.setFromRotationMatrix(_bm);
+  const { mat, eg } = pm.userData; mat.emissive.setRGB(.54 - .12 * lvl, .54 + .16 * lvl, .53 - .06 * lvl); eg.material.opacity = .25 + .9 * lvl; eg.scale.setScalar(1 + .25 * lvl); }
+// mic loudness 0..1 from an analyser
+const levelBuf = new Float32Array(512);
+function levelOf(an) { an.getFloatTimeDomainData(levelBuf); let s = 0; for (let i = 0; i < levelBuf.length; i++) s += levelBuf[i] * levelBuf[i]; return Math.min(1, Math.max(0, (Math.sqrt(s / levelBuf.length) - .012) * 9)); }
+let micAn = null, micLevel = 0;
 // the back: flat green glow with a subtle digital shimmer (animated each frame)
 const backC = document.createElement('canvas'); backC.width = 32; backC.height = 32; const bcx = backC.getContext('2d');
 const woodTex = new T.CanvasTexture(backC); woodTex.magFilter = T.NearestFilter; woodTex.minFilter = T.NearestFilter; woodTex.colorSpace = T.SRGBColorSpace;
@@ -155,10 +177,10 @@ const haloTex = (() => { const c = document.createElement('canvas'); c.width = c
   gr.addColorStop(0, 'rgba(220,255,200,.9)'); gr.addColorStop(.25, 'rgba(90,255,110,.55)'); gr.addColorStop(.6, 'rgba(20,200,60,.18)'); gr.addColorStop(1, 'rgba(0,120,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; })();
 const haloMat = new T.SpriteMaterial({ map: haloTex, blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
 function makeMask() { const g = new T.Group(); const m = new T.Mesh(maskGeo, maskMat), bk = new T.Mesh(maskGeo, backMat), w = new T.Mesh(maskGeo, wireMat); g.add(m, bk, w); scene.add(g);
-  const hm = new T.Mesh(hiddenGeo, hiddenMat); hm.frustumCulled = false; g.add(hm); hm.visible = false; g.userData.hiddenMesh = hm;
+  const hm = makePlainMask(); g.add(hm); g.userData.hiddenMesh = hm;
   g.userData.face = [m, bk, w]; g.userData.faceMesh = m; [m, bk, w].forEach(x => x.visible = false);
   const orb = new T.Sprite(orbMat), core = new T.Sprite(orbCoreMat); orb.scale.setScalar(1.2); core.scale.setScalar(.35); g.add(orb, core); g.userData.orb = [orb, core];
-  const ty = new T.Sprite(typeMat); ty.position.set(0, .85, 0); ty.scale.set(3.6, .9, 1); g.add(ty); g.userData.type = ty;
+  const ty = new T.Sprite(typeMat); ty.position.set(0, .85, 0); ty.scale.set(3.6, 1.8, 1), ty.center.set(.5, .25); g.add(ty); g.userData.type = ty;
   const said = [0, 1, 2].map(() => { const sp = new T.Sprite(new T.SpriteMaterial({ map: lineTexs[0], transparent: true, depthWrite: false, fog: false })); sp.visible = false; g.add(sp); return sp; }); g.userData.said = said;
   const h = new T.Sprite(haloMat); h.position.set(0, .05, -.3); h.scale.setScalar(1.4); h.renderOrder = -1; g.add(h); g.userData.halo = h;
   const l = new T.PointLight(0x46ff5a, 0, 6, 1.4); l.position.set(0, .05, -.5); g.add(l); g.userData.light = l; attachHands(g); return g; }
@@ -194,13 +216,17 @@ function updateMask(L) { ensureTopo(L); faceXf = writeFace(pos, L, FA);
 const glowTex = (inner, outer) => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, inner); gr.addColorStop(.35, outer); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; };
 const orbMat = new T.SpriteMaterial({ map: glowTex('rgba(200,255,210,.9)', 'rgba(60,255,120,.35)'), blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
 const orbCoreMat = new T.SpriteMaterial({ map: glowTex('rgba(255,255,255,1)', 'rgba(200,255,220,.6)'), blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
-const typeC = document.createElement('canvas'); typeC.width = 512; typeC.height = 128; const tcx = typeC.getContext('2d'); const typeTex = new T.CanvasTexture(typeC); typeTex.colorSpace = T.SRGBColorSpace;
+const typeC = document.createElement('canvas'); typeC.width = 512; typeC.height = 256; const tcx = typeC.getContext('2d'); const typeTex = new T.CanvasTexture(typeC); typeTex.colorSpace = T.SRGBColorSpace;
 const typeMat = new T.SpriteMaterial({ map: typeTex, transparent: true, depthWrite: false, fog: false });
-const lineTexs = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 512; c.height = 128; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.userData = { c }; return t; });
+const lineTexs = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 512; c.height = 256; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.userData = { c }; return t; });
 let mode = 'orb', liveText = '', saidLines = [], lineSlot = 0, revealT = -1e9;
-function drawText(x, txt, cursor, alpha) { x.clearRect(0, 0, 512, 128); if (!txt && !cursor) return; x.font = 'bold 44px Tahoma, "MS Sans Serif", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  let t = txt; while (x.measureText(t).width > 490 && t.length > 1) t = t.slice(1); if (t !== txt) t = '…' + t.slice(1);
-  const out = t + (cursor ? '▌' : ''); x.lineWidth = 8; x.strokeStyle = 'rgba(0,0,0,.9)'; x.globalAlpha = alpha; x.strokeText(out, 256, 64); x.fillStyle = '#d8ffe0'; x.fillText(out, 256, 64); x.globalAlpha = 1; }
+function drawText(x, txt, cursor, alpha) { x.clearRect(0, 0, 512, 256); if (!txt && !cursor) return; x.textAlign = 'center'; x.textBaseline = 'middle';
+  // wrap onto as many lines as it needs, shrinking the font until it all fits; grows upward from the bottom
+  const out = (txt || '') + (cursor ? '▌' : ''); let size = 44, lines = [];
+  const wrap = () => { lines = []; let cur = ''; for (const w of out.split(/(\s+)/)) { let piece = w; while (piece) { const test = cur + piece; if (x.measureText(test).width <= 490 || !cur && piece.length === 1) { cur = test; piece = ''; } else if (cur.trim()) { lines.push(cur.trimEnd()); cur = ''; piece = piece.trimStart(); } else { let k = piece.length; while (k > 1 && x.measureText(piece.slice(0, k)).width > 490) k--; lines.push(piece.slice(0, k)); piece = piece.slice(k); } } } if (cur.trim() || !lines.length) lines.push(cur.trimEnd()); };
+  for (; size >= 14; size -= 2) { x.font = 'bold ' + size + 'px Tahoma, "MS Sans Serif", sans-serif'; wrap(); if (lines.length * size * 1.1 <= 248) break; }
+  const lh = size * 1.1, y0 = 192 - (lines.length - 1) * lh; x.lineWidth = Math.max(4, size * .18); x.strokeStyle = 'rgba(0,0,0,.9)'; x.globalAlpha = alpha; x.fillStyle = '#d8ffe0';
+  lines.forEach((ln, k) => { const y = Math.max(size * .6, y0) + k * lh; x.strokeText(ln, 256, y); x.fillText(ln, 256, y); }); x.globalAlpha = 1; }
 function sendLine(txt) { if (!txt.trim()) return; const tx = lineTexs[lineSlot]; drawText(tx.userData.c.getContext('2d'), txt, false, 1); tx.needsUpdate = true; saidLines.push({ slot: lineSlot, t0: performance.now() }); lineSlot = (lineSlot + 1) % 3; if (saidLines.length > 3) saidLines.shift(); }
 // ---------- hands: only tracked hard while they're in shot ----------
 const HAND_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -310,14 +336,14 @@ function makeRemote(id) {
   const tc = document.createElement('canvas'); tc.width = tc.height = 72; const tcxx = tc.getContext('2d'); tcxx.fillStyle = '#777'; tcxx.fillRect(0, 0, 72, 72);
   const ttex = new T.CanvasTexture(tc); ttex.magFilter = ttex.minFilter = T.NearestFilter; ttex.colorSpace = T.SRGBColorSpace;
   const g = new T.Group(); scene.add(g);
-  const face = new T.Mesh(geo, new T.MeshBasicMaterial({ map: ttex, side: T.FrontSide, fog: false })), back = new T.Mesh(geo, backMat), hid = new T.Mesh(hgeo, hiddenMat);
-  [face, back, hid].forEach(m => { m.frustumCulled = false; m.visible = false; g.add(m); });
+  const face = new T.Mesh(geo, new T.MeshBasicMaterial({ map: ttex, side: T.FrontSide, fog: false })), back = new T.Mesh(geo, backMat), hid = makePlainMask();
+  [face, back].forEach(m => { m.frustumCulled = false; m.visible = false; g.add(m); }); g.add(hid);
   const orb = new T.Sprite(orbMat), core = new T.Sprite(orbCoreMat); orb.scale.setScalar(1.2); core.scale.setScalar(.35); g.add(orb, core);
   const halo = new T.Sprite(haloMat); halo.position.set(0, .05, -.3); halo.scale.setScalar(1.3); g.add(halo);
   const light = new T.PointLight(0x46ff5a, 1.5, 6, 1.4); light.position.set(0, .05, -.5); g.add(light);
-  const ty = document.createElement('canvas'); ty.width = 512; ty.height = 128; const tyTex = new T.CanvasTexture(ty); tyTex.colorSpace = T.SRGBColorSpace;
-  const tySp = new T.Sprite(new T.SpriteMaterial({ map: tyTex, transparent: true, depthWrite: false, fog: false })); tySp.scale.set(3.6, .9, 1); g.add(tySp);
-  const said = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 512; c.height = 128; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const sp = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); sp.scale.set(3.6, .9, 1); sp.visible = false; g.add(sp); return { c, t, sp, t0: -1e9 }; });
+  const ty = document.createElement('canvas'); ty.width = 512; ty.height = 256; const tyTex = new T.CanvasTexture(ty); tyTex.colorSpace = T.SRGBColorSpace;
+  const tySp = new T.Sprite(new T.SpriteMaterial({ map: tyTex, transparent: true, depthWrite: false, fog: false })); tySp.scale.set(3.6, 1.8, 1), tySp.center.set(.5, .25); g.add(tySp);
+  const said = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 512; c.height = 256; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const sp = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); sp.scale.set(3.6, 1.8, 1), sp.center.set(.5, .25); sp.visible = false; g.add(sp); return { c, t, sp, t0: -1e9 }; });
   const hg = [makeHandGeos(), makeHandGeos()], hm = hg.map(h => { const m = new T.Mesh(h.g, gloveMat); m.frustumCulled = false; m.visible = false; g.add(m); return m; });
   const P = { id, g, geo, pa, ua, hgeo, face, back, hid, orb, core, halo, light, tc, tcxx, ttex, ty, tyTex, tySp, said, saidSlot: 0, hg, hm, st: { x: 4, z: 4, dir: 0, mode: 'orb', type: '' }, fx: 4, fz: 4, cx: 4, cz: 4, L: null, xf: null, faceAt: 0, hands: [], handAt: 0, lastType: null, audio: null };
   P.cx = P.st.x; P.cz = P.st.z; g.scale.setScalar(.55); players.set(id, P); return P; }
@@ -340,7 +366,7 @@ async function joinWorld() {
     say.onMessage((d, { peerId: userId }) => { const P = getP(userId), sl = P.said[P.saidSlot]; drawText(sl.c.getContext('2d'), String(d).slice(0, 200), false, 1); sl.t.needsUpdate = true; sl.t0 = performance.now(); P.saidSlot = (P.saidSlot + 1) % 3; });
     fc.onMessage((d, { peerId: userId }) => { const P = getP(userId), { L, b, aw } = unpackFace(d); if (P.L) for (let i = 0; i < N; i++) { const a = P.L[i], q = L[i]; q.x = a.x + (q.x - a.x) * .65; q.y = a.y + (q.y - a.y) * .65; q.z = a.z + (q.z - a.z) * .65; } ensureTopo(L); if (!P.geo.index) { P.geo.setIndex(TOPO.full); P.hgeo.setIndex(TOPO.hid); }
       P.xf = writeFace(P.pa, L, aw || 4 / 3); for (let i = 0; i < N; i++) { P.ua[i * 2] = (L[i].x - b.x0) / b.w; P.ua[i * 2 + 1] = 1 - (L[i].y - b.y0) / b.h; }
-      P.geo.attributes.position.needsUpdate = true; P.geo.attributes.uv.needsUpdate = true; P.L = L; P.faceAt = performance.now(); });
+      P.geo.attributes.position.needsUpdate = true; P.geo.attributes.uv.needsUpdate = true; P.L = L; P.aw = aw || 4 / 3; P.faceAt = performance.now(); });
     tx.onMessage((d, { peerId: userId }) => { const P = getP(userId), url = URL.createObjectURL(new Blob([d], { type: 'image/jpeg' })), im = new Image(); im.onload = () => { P.tcxx.drawImage(im, 0, 0, 72, 72); P.ttex.needsUpdate = true; URL.revokeObjectURL(url); }; im.src = url; });
     hd.onMessage((d, { peerId: userId }) => { const P = getP(userId); if (!P.xf) return; P.hands = unpackHands(d); P.hands.slice(0, 2).forEach((H, k) => buildHand(k, H, P.hg, P.xf, true)); P.handAt = performance.now(); });
     room.onPeerJoin(({ peerId: id }) => { getP(id); netTick(performance.now(), true); if (micStream) room.addStream(micStream, { target: id }); });
@@ -351,7 +377,7 @@ async function joinWorld() {
 }
 let lastSt = 0, lastFace = 0, lastTx = 0, lastHand = 0, lastStKey = '';
 function netTick(now, force) { if (!room) return;
-  const d = { x: to.x, z: to.z, dir, mode, type: liveText.slice(-60) }, key = JSON.stringify(d);
+  const d = { x: to.x, z: to.z, dir, mode, type: liveText.slice(0, 200) }, key = JSON.stringify(d);
   if (force || (now - lastSt > 100 && key !== lastStKey) || now - lastSt > 1000) { sendSt(d); lastSt = now; lastStKey = key; }
   if (mode !== 'orb' && lastL && mb && now - seenAt < 600 && now - lastFace > 120) { sendFace(packFace(lastL, mb)); lastFace = now; }
   if (mode === 'face' && now - lastTx > 200) { lastTx = now; lo.toBlob(b => b && b.arrayBuffer().then(ab => sendTex(new Uint8Array(ab))), 'image/jpeg', .7); }
@@ -360,7 +386,7 @@ function netTick(now, force) { if (!room) return;
 function attachVoice(P, stream) { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
   const el = new Audio(); el.srcObject = stream; el.muted = true; el.play().catch(() => {}); // keeps the stream flowing in Chrome
   const src = actx.createMediaStreamSource(stream), gain = actx.createGain(), pan = actx.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'linear'; pan.refDistance = 1; pan.maxDistance = 100; pan.rolloffFactor = 0;
-  src.connect(gain).connect(pan).connect(actx.destination); gain.gain.value = 0; P.audio = { el, src, gain, pan }; }
+  src.connect(gain).connect(pan).connect(actx.destination); gain.gain.value = 0; const an = actx.createAnalyser(); an.fftSize = 512; src.connect(an); P.audio = { el, src, gain, pan, an }; P.level = 0; }
 const PS_SRC = `class PS extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'ratio',defaultValue:1,minValue:.3,maxValue:3}]}
 constructor(){super();this.N=8192;this.b=new Float32Array(this.N);this.w=0;this.L=1536;this.p=0}
 process(I,O,P){const i=I[0]&&I[0][0],o=O[0][0];if(!i){o.fill(0);return true}const N=this.N,L=this.L,b=this.b,rp=P.ratio;
@@ -382,7 +408,7 @@ async function buildVoiceChain(raw) { const ac = actx, src = ac.createMediaStrea
 document.getElementById('voiceBtn').addEventListener('click', () => { voiceMasked = !voiceMasked; const b = document.getElementById('voiceBtn'); b.textContent = 'Voice: ' + (voiceMasked ? 'Masked' : 'Real'); b.classList.toggle('on', voiceMasked);
   if (dryG) { const t = actx.currentTime; dryG.gain.setTargetAtTime(voiceMasked ? 0 : 1, t, .02); wetG.gain.setTargetAtTime(voiceMasked ? 1 : 0, t, .02); } });
 async function startMic() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
-  try { const raw = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); micStream = await buildVoiceChain(raw); if (room) room.addStream(micStream); }
+  try { const raw = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); micAn = actx.createAnalyser(); micAn.fftSize = 512; actx.createMediaStreamSource(raw).connect(micAn); micStream = await buildVoiceChain(raw); if (room) room.addStream(micStream); }
   catch (e) { document.getElementById('note').textContent = 'mic blocked: others can\'t hear you (allow the mic and reload)'; } }
 function updatePlayers(now, dt) { let near = 0;
   if (actx) { const L = actx.listener, fwd = [Math.sin(-cam.rotation.y) * -1, 0, -Math.cos(cam.rotation.y)]; if (L.positionX) { L.positionX.value = cam.position.x; L.positionY.value = cam.position.y; L.positionZ.value = cam.position.z; L.forwardX.value = -Math.sin(cam.rotation.y); L.forwardY.value = 0; L.forwardZ.value = -Math.cos(cam.rotation.y); L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; } }
@@ -390,10 +416,12 @@ function updatePlayers(now, dt) { let near = 0;
     const q = cellPos(P.cx, P.cz); P.g.position.set(q.x, 1.25 + Math.sin(now / 600) * .06, q.z);
     const f = D[P.st.dir || 0]; P.g.lookAt(q.x + f[0], P.g.position.y, q.z + f[1]);
     const hasFace = P.st.mode !== 'orb' && P.L && now - P.faceAt < 1500, hid = P.st.mode === 'hidden';
-    P.face.visible = hasFace && !hid; P.back.visible = hasFace && !hid; P.hid.visible = hasFace && hid; P.halo.visible = hasFace;
-    const showOrb = !hasFace, pulse = 1 + .12 * Math.sin(now / 300);
+    if (P.audio) P.level += (levelOf(P.audio.an) - P.level) * .35; const lv = P.level || 0;
+    P.face.visible = hasFace && !hid; P.back.visible = hasFace && !hid; P.hid.visible = hasFace && hid; P.halo.visible = hasFace; P.halo.scale.setScalar(1.3 * (1 + lv * .45));
+    if (hasFace && hid) posePlain(P.hid, P.L, P.aw || 4 / 3, lv);
+    const showOrb = !hasFace, pulse = 1 + .12 * Math.sin(now / 300) + lv * .5;
     P.orb.visible = P.core.visible = showOrb; P.orb.scale.setScalar(1.2 * pulse); P.core.scale.setScalar(.35 * pulse * (1 + .25 * Math.random()));
-    P.light.intensity = hasFace ? 3 : 1.5 * pulse;
+    P.light.intensity = hasFace ? 3 * (1 + lv) : 1.5 * pulse;
     if (P.st.type !== P.lastType) { drawText(P.ty.getContext('2d'), P.st.type || '', !!P.st.type, 1); P.tyTex.needsUpdate = true; P.lastType = P.st.type; }
     P.tySp.position.y = hasFace ? 1.15 : .85;
     P.said.forEach(sl => { const age = (now - sl.t0) / 1000; sl.sp.visible = age < 4; if (sl.sp.visible) { sl.sp.material.opacity = 1 - age / 4; sl.sp.position.y = (hasFace ? 1.15 : .85) + .35 + age * .45; } });
@@ -473,16 +501,17 @@ function frame(now) {
     const q = cellPos(m.fx + (m.x - m.fx) * k, m.fz + (m.z - m.fz) * k); m.g.position.set(q.x, 1.25 + Math.sin(now / 600 + i * 2) * .08, q.z);
     m.g.lookAt(cam.position.x, m.g.position.y, cam.position.z); if (!m.still) m.g.rotateY(Math.sin(now / 2600 + i * 2) > .4 ? Math.PI : 0); m.g.scale.setScalar(.55);
     const hasFace = !!lastL && now - seenAt < 1500 && mode !== 'orb';
-    const hid = mode === 'hidden'; m.g.userData.face[0].visible = hasFace && !hid; m.g.userData.face[1].visible = hasFace && !hid; m.g.userData.face[2].visible = hasFace && mode === 'face'; m.g.userData.hiddenMesh.visible = hasFace && hid;
-    const showOrb = mode === 'orb' || !hasFace, pulse = 1 + .12 * Math.sin(now / 300 + i) + (typingPulse > now ? .35 : 0);
+    const hid = mode === 'hidden'; m.g.userData.face[0].visible = hasFace && !hid; m.g.userData.face[1].visible = hasFace && !hid; m.g.userData.face[2].visible = hasFace && mode === 'face'; m.g.userData.hiddenMesh.visible = hasFace && hid; if (hasFace && hid) posePlain(m.g.userData.hiddenMesh, lastL, FA, micLevel);
+    const showOrb = mode === 'orb' || !hasFace, pulse = 1 + .12 * Math.sin(now / 300 + i) + (typingPulse > now ? .35 : 0) + micLevel * .5;
     m.g.userData.orb.forEach((o, k) => { o.visible = showOrb; o.scale.setScalar((k ? .35 : 1.2) * pulse * (1 + (k ? .25 * Math.random() : 0))); });
     m.g.userData.type.position.y = hasFace ? 1.15 : .85;
     m.g.userData.said.forEach(sp => sp.visible = false);
-    saidLines.forEach((ln, k) => { const age = (now - ln.t0) / 1000; if (age > 4) return; const sp = m.g.userData.said[ln.slot]; sp.material.map = lineTexs[ln.slot]; sp.visible = true; sp.material.opacity = Math.max(0, 1 - age / 4); sp.position.set(0, (hasFace ? 1.15 : .85) + .35 + age * .45, 0); sp.scale.set(3.6, .9, 1); });
-    const fl = .9 + .1 * Math.sin(now / 110 + i * 3) + mouthLevel * .5;
-    const L2 = m.g.userData.light; if (L2) { const target = hasFace ? 3.2 * fl : 1.6 * pulse; L2.intensity += (target - L2.intensity) * .3; }
-    const hh = m.g.userData.halo; if (hh) { hh.visible = hasFace; hh.scale.setScalar(1.3 * (.92 + .08 * fl + mouthLevel * .2)); }
+    saidLines.forEach((ln, k) => { const age = (now - ln.t0) / 1000; if (age > 4) return; const sp = m.g.userData.said[ln.slot]; sp.material.map = lineTexs[ln.slot]; sp.visible = true; sp.material.opacity = Math.max(0, 1 - age / 4); sp.position.set(0, (hasFace ? 1.15 : .85) + .35 + age * .45, 0); sp.scale.set(3.6, 1.8, 1), sp.center.set(.5, .25); });
+    const fl = .9 + .1 * Math.sin(now / 110 + i * 3) + mouthLevel * .3 + micLevel * .9;
+    const L2 = m.g.userData.light; if (L2) { const target = hasFace ? 3.2 * fl : 1.6 * (pulse + micLevel * 1.2); L2.intensity += (target - L2.intensity) * .3; }
+    const hh = m.g.userData.halo; if (hh) { hh.visible = hasFace; hh.scale.setScalar(1.3 * (.92 + .08 * fl + mouthLevel * .1 + micLevel * .45)); }
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
+  if (micAn) micLevel += (levelOf(micAn) - micLevel) * .35;
   near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = players.size + 1;
   document.getElementById('sNear').textContent = near;
   drawText(tcx, liveText, Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, 1); typeTex.needsUpdate = true;
