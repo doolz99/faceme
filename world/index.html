@@ -13,6 +13,9 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 #bar{position:fixed;top:0;left:0;right:0;height:26px;display:flex;align-items:center;gap:6px;padding:0 4px;box-sizing:border-box;z-index:2}
 #note{position:fixed;top:30px;left:4px;max-width:calc(100vw - 8px);box-sizing:border-box;padding:2px 6px;background:#c0c0c0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2}
 #bar{justify-content:flex-end;overflow-x:auto}
+#mapBox{position:fixed;top:58px;right:6px;width:116px;height:116px;padding:3px;z-index:3;cursor:pointer;box-sizing:border-box}
+#mapBox.big{top:50%;left:50%;right:auto;width:min(92vw,calc(100vh - 220px));height:min(92vw,calc(100vh - 220px));transform:translate(-50%,-50%)}
+#map{width:100%;height:100%;display:block;image-rendering:pixelated;background:#1d1f22}
 #hud{position:fixed;left:0;right:0;bottom:0;height:116px;display:flex;align-items:center;justify-content:center;gap:14px;box-sizing:border-box}
 #hud .stat{width:84px;display:flex;flex-direction:column;align-items:center;gap:4px}
 #hud .lcd{width:78px;height:44px;background:#000;display:flex;align-items:center;justify-content:center;font-family:VT323,monospace;font-size:40px;color:#ff2020;text-shadow:0 0 6px #ff2020}
@@ -34,6 +37,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 <body>
 <canvas id="gl"></canvas>
 <div id="note" class="in">FaceMe World</div>
+<div id="mapBox" class="out" title="Map (tap or M to enlarge)"><canvas id="map" width="240" height="240" aria-label="Map"></canvas></div>
 <div id="bar" class="out"><div role="group" aria-label="Mode" style="display:flex;gap:2px"><button class="out modeB" data-m="orb" style="font:inherit;height:20px;padding:0 8px;color:#000">Orb</button><button class="out modeB" data-m="hidden" style="font:inherit;height:20px;padding:0 8px;color:#000">Hidden</button><button class="out modeB" data-m="face" style="font:inherit;height:20px;padding:0 8px;color:#000">Face</button></div><button id="voiceBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Voice: Real</button><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button></div>
 <div id="pad">
   <button class="up out" id="bF" aria-label="Step forward">▲</button>
@@ -394,6 +398,26 @@ function updatePlayers(now, dt) { let near = 0;
     const dist = P.g.position.distanceTo(cam.position); if (dist < C * 3) near++;
     if (P.audio) { P.audio.gain.gain.value = Math.max(0, 1 - dist / (C * 4.5)) ** 1.5; const pn = P.audio.pan; if (pn.positionX) { pn.positionX.value = P.g.position.x; pn.positionY.value = P.g.position.y; pn.positionZ.value = P.g.position.z; } } });
   return near; }
+// ---------- minimap ----------
+const mapC = document.getElementById('map'), mx = mapC.getContext('2d'), mapBox = document.getElementById('mapBox');
+const toggleMap = () => { mapBox.classList.toggle('big'); const big = mapBox.classList.contains('big'); mapC.width = mapC.height = big ? 720 : 240; };
+mapBox.addEventListener('click', toggleMap); addEventListener('keydown', e => { if (e.key.toLowerCase() === 'm') toggleMap(); });
+const MODE_COL = { orb: '#5cff7a', hidden: '#ffffff', face: '#f2b48c' };
+function drawMap(now) { const S = mapC.width, cs = S / Math.max(W, H), ox = (S - W * cs) / 2, oy = (S - H * cs) / 2;
+  mx.fillStyle = '#1d1f22'; mx.fillRect(0, 0, S, S);
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { mx.fillStyle = isWall(x, z) ? '#3a3e44' : '#9ba1a8'; mx.fillRect(ox + x * cs, oy + z * cs, cs, cs); }
+  mx.strokeStyle = 'rgba(0,0,0,.35)'; mx.lineWidth = 1; for (let i = 0; i <= W; i++) { mx.beginPath(); mx.moveTo(ox + i * cs + .5, oy); mx.lineTo(ox + i * cs + .5, oy + H * cs); mx.stroke(); } for (let i = 0; i <= H; i++) { mx.beginPath(); mx.moveTo(ox, oy + i * cs + .5); mx.lineTo(ox + W * cs, oy + i * cs + .5); mx.stroke(); }
+  // mirror
+  if (mirror) { mx.fillStyle = 'rgba(92,255,122,.5)'; mx.fillRect(ox + mirror.x * cs + cs * .3, oy + mirror.z * cs + cs * .3, cs * .4, cs * .4); }
+  const dot = (cx, cz, d, col, typing, big) => { const X = ox + (cx + .5) * cs, Y = oy + (cz + .5) * cs, r = cs * (big ? .32 : .26), a = Math.atan2(D[d][1], D[d][0]);
+    if (col === MODE_COL.orb) { const g = mx.createRadialGradient(X, Y, 0, X, Y, r * 1.6); g.addColorStop(0, '#fff'); g.addColorStop(.4, col); g.addColorStop(1, 'rgba(92,255,122,0)'); mx.fillStyle = g; mx.beginPath(); mx.arc(X, Y, r * 1.6, 0, 7); mx.fill(); }
+    else { mx.fillStyle = col; mx.strokeStyle = '#000'; mx.lineWidth = Math.max(1, cs * .05); mx.beginPath(); mx.arc(X, Y, r, 0, 7); mx.fill(); mx.stroke(); }
+    mx.strokeStyle = '#000'; mx.lineWidth = Math.max(1.5, cs * .07); mx.beginPath(); mx.moveTo(X, Y); mx.lineTo(X + Math.cos(a) * r * 1.5, Y + Math.sin(a) * r * 1.5); mx.stroke();
+    if (typing) { mx.fillStyle = '#fff'; mx.font = `bold ${Math.round(cs * .4)}px Tahoma`; mx.textAlign = 'left'; mx.textBaseline = 'bottom'; mx.fillText('…', X + r, Y - r * .3); } };
+  players.forEach(P => dot(P.cx, P.cz, P.st.dir || 0, MODE_COL[P.st.mode] || '#ccc', !!P.st.type, false));
+  // you: a red arrow
+  const e2 = tw * tw * (3 - 2 * tw), yx = from.x + (to.x - from.x) * e2, yz = from.z + (to.z - from.z) * e2, X = ox + (yx + .5) * cs, Y = oy + (yz + .5) * cs, ang = -(from.a + (to.a - from.a) * e2) - Math.PI / 2, r = cs * .38;
+  mx.save(); mx.translate(X, Y); mx.rotate(ang); mx.fillStyle = '#ff2a2a'; mx.strokeStyle = '#000'; mx.lineWidth = Math.max(1, cs * .06); mx.beginPath(); mx.moveTo(r, 0); mx.lineTo(-r * .7, r * .65); mx.lineTo(-r * .35, 0); mx.lineTo(-r * .7, -r * .65); mx.closePath(); mx.fill(); mx.stroke(); mx.restore(); }
 // ---------- loop ----------
 function resize() { const w = innerWidth, h = innerHeight - 116 - 26; R.setSize(w, h, false); cvs.style.height = h + 'px'; cvs.style.top = '26px'; cam.aspect = w / h; cam.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
@@ -456,7 +480,7 @@ function frame(now) {
     const L2 = m.g.userData.light; if (L2) { const target = hasFace ? 3.2 * fl : 1.6 * pulse; L2.intensity += (target - L2.intensity) * .3; }
     const hh = m.g.userData.halo; if (hh) { hh.visible = hasFace; hh.scale.setScalar(1.3 * (.92 + .08 * fl + mouthLevel * .2)); }
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
-  near += updatePlayers(now, dt); netTick(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = players.size + 1;
+  near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = players.size + 1;
   document.getElementById('sNear').textContent = near;
   drawText(tcx, liveText, Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, 1); typeTex.needsUpdate = true;
   if (mode === 'orb') { fx.fillStyle = '#000'; fx.fillRect(0, 0, 48, 48); const g2 = fx.createRadialGradient(24, 24, 0, 24, 24, 18 * pulseHud(now)); g2.addColorStop(0, '#fff'); g2.addColorStop(.4, '#5cff7a'); g2.addColorStop(1, 'rgba(0,0,0,0)'); fx.fillStyle = g2; fx.fillRect(0, 0, 48, 48); }
