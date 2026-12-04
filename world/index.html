@@ -49,7 +49,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 <form id="sayF" class="out" style="position:fixed;left:8px;bottom:124px;display:flex;gap:4px;padding:4px;width:min(calc(100vw - 194px),340px);box-sizing:border-box"><label for="say" style="position:absolute;left:-9999px">Type</label><input id="say" class="in" autocomplete="off" maxlength="200" placeholder="type… (Enter to send)" style="flex:1;min-width:0;height:24px;font:inherit;padding:0 6px;background:#fff;color:#000;outline:none"><button class="out" style="font:inherit;color:#000;padding:0 10px">Say</button></form>
 <div id="hud" class="out">
   <div class="stat"><div class="lcd in" id="sRoom">1</div>HERE</div>
-  <canvas id="face" class="in" width="48" height="48"></canvas>
+  <canvas id="face" class="in" width="96" height="96" aria-label="You, as others see you"></canvas>
   <div class="stat"><div class="lcd in" id="sNear">0</div>NEAR</div>
 </div>
 <div id="msg"><div class="win out">
@@ -382,6 +382,19 @@ let myStyle = 'pixtoon', myExS = {}, myEx = { eyes: 'open', mouth: 'flat', open:
 const floors = []; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (!isWall(x, z)) floors.push({ x, z });
 mirrors.forEach(mr => { const g = makeMask(); masks.push({ g, x: mr.x, z: mr.z, fx: mr.x, fz: mr.z, t: 1, still: true, style: mr.style }); });
 masks.slice(1).forEach(m => { m.g.remove(m.g.userData.light); m.g.userData.light = null; }); // one green light is plenty for phones
+// your own avatar, drawn by itself into the bottom screen (its own layer, so only it and the lights render there)
+const SELF_PX = 96, selfRT = new T.WebGLRenderTarget(SELF_PX, SELF_PX); selfRT.texture.colorSpace = T.SRGBColorSpace;
+const selfCam = new T.PerspectiveCamera(46, 1, .1, 10); selfCam.position.set(0, -100 + .04, 1.75); selfCam.lookAt(0, -100, 0); selfCam.layers.set(1); [amb, sun, sun2].forEach(l => l.layers.enable(1));
+const selfMask = { g: makeMask(), x: -60, z: -60, fx: -60, fz: -60, t: 1, still: true, style: 'pixtoon', self: true }; selfMask.g.remove(selfMask.g.userData.light); selfMask.g.userData.light = null; masks.push(selfMask);
+const selfPx = new Uint8Array(SELF_PX * SELF_PX * 4), selfC = document.createElement('canvas'); selfC.width = selfC.height = SELF_PX; const selfX = selfC.getContext('2d'), selfIm = selfX.createImageData(SELF_PX, SELF_PX);
+function drawSelfHud(now) { const g = selfMask.g; g.position.set(0, -100 + Math.sin(now / 600) * .03, 0); g.rotation.set(0, 0, 0); g.userData.type.visible = false; g.userData.said.forEach(sp => sp.visible = false);
+  g.traverse(o => o.layers.set(1));
+  const bg = scene.background, fog = scene.fog; scene.background = null; scene.fog = null; R.setRenderTarget(selfRT); R.setClearColor(0x000000, 0); R.clear(); R.render(scene, selfCam); R.setRenderTarget(null); scene.background = bg; scene.fog = fog;
+  R.readRenderTargetPixels(selfRT, 0, 0, SELF_PX, SELF_PX, selfPx); const row = SELF_PX * 4; for (let y = 0; y < SELF_PX; y++) selfIm.data.set(selfPx.subarray((SELF_PX - 1 - y) * row, (SELF_PX - y) * row), y * row); selfX.putImageData(selfIm, 0, 0);
+  // your camera, faded right back, then you on top
+  fx.globalAlpha = 1; fx.fillStyle = '#000'; fx.fillRect(0, 0, SELF_PX, SELF_PX);
+  if (camOn && vid.videoWidth) { fx.save(); fx.globalAlpha = .28; fx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)}) grayscale(.4)`; fx.translate(SELF_PX, 0); fx.scale(-1, 1); fx.drawImage(vid, 0, 0, vid.videoWidth, vid.videoHeight, 0, 0, SELF_PX, SELF_PX); fx.restore(); }
+  fx.drawImage(selfC, 0, 0); }
 function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const opts = D.map(([dx, dz]) => ({ x: m.x + dx, z: m.z + dz })).filter(c => !isWall(c.x, c.z) && !(c.x === to.x && c.z === to.z));
   if (!opts.length) return; const c = opts[Math.random() * opts.length | 0]; m.fx = m.x; m.fz = m.z; m.x = c.x; m.z = c.z; m.t = 0; m.next = now + 900 + Math.random() * 1800; }
 
@@ -695,7 +708,7 @@ function frame(now) {
     if ((++expN & 7) === 0) { const d = lx.getImageData(lo.width * .2, lo.height * .2, lo.width * .6, lo.height * .6).data; let sum = 0; for (let i = 0; i < d.length; i += 16) sum += d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; const avg = sum / (d.length / 16);
       gain = Math.max(1, Math.min(4.5, gain * Math.pow(120 / Math.max(8, avg), .35))); }
     // HUD: the whole camera view (centre square), mirrored
-    { fx.save(); fx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)}) contrast(1.1)`; fx.translate(faceC.width, 0); fx.scale(-1, 1); fx.drawImage(vid, 0, 0, vw, vh, 0, 0, faceC.width, faceC.height); fx.restore(); }
+    // (the bottom screen is drawn by drawSelfHud)
     if (busy && now - lmTs > 1500) { busy = false; if ((misses += 8) > 45) mainThreadTracking('worker stalled'); }
     if ((trk || lm) && !busy && now - lmTs > 66 && (moved() || now - lmTs > 400)) { lmTs = now;
       if (trk) { busy = true; createImageBitmap(det).then(bm => trk.postMessage({ type: 'frame', bitmap: bm, ts: now }, [bm])).catch(() => { busy = false; }); }
@@ -739,8 +752,7 @@ function frame(now) {
   near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = players.size + 1;
   document.getElementById('sNear').textContent = near;
   drawText(tcx, liveText, Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, 1); typeTex.needsUpdate = true;
-  if (mode === 'orb') { fx.fillStyle = '#000'; fx.fillRect(0, 0, 48, 48); const g2 = fx.createRadialGradient(24, 24, 0, 24, 24, 18 * pulseHud(now)); g2.addColorStop(0, '#fff'); g2.addColorStop(.4, '#5cff7a'); g2.addColorStop(1, 'rgba(0,0,0,0)'); fx.fillStyle = g2; fx.fillRect(0, 0, 48, 48); }
-  R.render(scene, cam);
+  R.render(scene, cam); if ((fc & 1) === 0) drawSelfHud(now);
   ft = ft * .95 + dt * .05; if (++fc % 90 === 0) { const npr = ft > 1 / 40 ? Math.max(.5, pr - .15) : ft < 1 / 57 ? Math.min(Math.min(1.5, devicePixelRatio), pr + .1) : pr; if (Math.abs(npr - pr) > .01) { pr = npr; R.setPixelRatio(pr); resize(); } }
   requestAnimationFrame(frame);
 }
