@@ -22,6 +22,13 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:ui-mo
 <body>
 <canvas id="gl"></canvas>
 <div id="note">prototype · the masks are all you for now</div>
+<div id="q" style="position:fixed;top:30px;right:8px;width:190px;background:rgba(10,16,12,.82);border:1px solid #2f4a37;border-radius:10px;padding:8px 10px;font-size:11px;color:#bfe9c8;display:flex;flex-direction:column;gap:6px">
+  <label for="qMask">mask picture: <b id="qMaskL">128×96</b></label>
+  <input id="qMask" type="range" min="0" max="7" step="1" value="1">
+  <label for="qTrack">face tracking: <b id="qTrackL">320×240</b></label>
+  <input id="qTrack" type="range" min="0" max="6" step="1" value="0">
+  <div id="qInfo" style="color:#86b795"></div>
+</div>
 <div id="pad">
   <button class="up" id="bF" aria-label="Step forward">▲</button>
   <button id="bL" aria-label="Turn left">◀</button>
@@ -94,6 +101,16 @@ function move(kind) {
 let bump = 0, stepT = 0;
 addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (k === 'w' || k === 'arrowup') move('F'); else if (k === 's' || k === 'arrowdown') move('B'); else if (k === 'a' || k === 'arrowleft') move('L'); else if (k === 'd' || k === 'arrowright') move('R'); });
 [['bF', 'F'], ['bB', 'B'], ['bL', 'L'], ['bR', 'R']].forEach(([id, k]) => document.getElementById(id).addEventListener('pointerdown', e => { e.preventDefault(); move(k); }));
+// quality sliders
+const MASK_RES = [[160, 120], [128, 96], [96, 72], [64, 48], [48, 36], [32, 24], [24, 18], [16, 12]];
+const TRACK_RES = [[320, 240], [256, 192], [192, 144], [160, 120], [128, 96], [96, 72], [64, 48]];
+function setMask(i) { const [w, h] = MASK_RES[i]; lo.width = w; lo.height = h; const nt = new T.CanvasTexture(lo); nt.magFilter = T.NearestFilter; nt.minFilter = T.NearestFilter; nt.colorSpace = T.SRGBColorSpace; maskMat.map.dispose(); maskMat.map = nt; maskMat.needsUpdate = true; tex = nt;
+  document.getElementById('qMaskL').textContent = w + '×' + h; qInfo(); }
+function setTrack(i) { const [w, h] = TRACK_RES[i]; det.width = w; det.height = h; document.getElementById('qTrackL').textContent = w + '×' + h; qInfo(); }
+function qInfo() { const kb = Math.round(lo.width * lo.height * 10 * .14 / 1000 + 5); document.getElementById('qInfo').textContent = '≈ ' + kb + ' kbps per person to send · tracking ' + (lastL && performance.now() - seenAt < 600 ? 'locked' : 'lost'); }
+document.getElementById('qMask').addEventListener('input', e => setMask(+e.target.value));
+document.getElementById('qTrack').addEventListener('input', e => setTrack(+e.target.value));
+setInterval(qInfo, 500);
 // swipe
 let sx = 0, sy = 0; cvs.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; });
 cvs.addEventListener('pointerup', e => { const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.hypot(dx, dy) < 30) return; if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'R' : 'L'); else move(dy < 0 ? 'F' : 'B'); });
@@ -103,7 +120,7 @@ const vid = document.createElement('video'); vid.playsInline = true; vid.muted =
 const lo = document.createElement('canvas'); lo.width = 128; lo.height = 96; const lx = lo.getContext('2d', { willReadFrequently: true });
 const det = document.createElement('canvas'); det.width = 320; det.height = 240; const dx = det.getContext('2d');
 const faceC = document.getElementById('face'), fx = faceC.getContext('2d');
-const tex = new T.CanvasTexture(lo); tex.magFilter = T.NearestFilter; tex.minFilter = T.NearestFilter; tex.colorSpace = T.SRGBColorSpace;
+let tex = new T.CanvasTexture(lo); tex.magFilter = T.NearestFilter; tex.minFilter = T.NearestFilter; tex.colorSpace = T.SRGBColorSpace;
 let lm = null, tri = null;
 
 // mask geometry: 478 face points, triangulated once, video stretched over it
@@ -163,7 +180,7 @@ function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const 
 // ---------- loop ----------
 function resize() { const w = innerWidth, h = innerHeight - 116; R.setSize(w, h, false); cvs.style.height = h + 'px'; cam.aspect = w / h; cam.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
-let last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
+let seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   // camera feed -> crunchy texture + HUD face
@@ -177,7 +194,7 @@ function frame(now) {
       gain = Math.max(1, Math.min(4.5, gain * Math.pow(120 / Math.max(8, avg), .35))); }
     fx.drawImage(lo, (lo.width - lo.height) / 2, 0, lo.height, lo.height, 0, 0, 48, 48);
     if (lm) { try { const ts = Math.max(now, lmTs + 1); lmTs = ts; const r = lm.detectForVideo(det, ts); const L = r.faceLandmarks && r.faceLandmarks[0];
-      if (L) { const Sm = lastL ? L.map((q, i) => ({ x: lastL[i].x + (q.x - lastL[i].x) * .55, y: lastL[i].y + (q.y - lastL[i].y) * .55, z: lastL[i].z + (q.z - lastL[i].z) * .55 })) : L; updateMask(Sm); lastL = Sm; masks.forEach(m => m.g.visible = true); } } catch (e) {} }
+      if (L) { seenAt = now; const Sm = lastL ? L.map((q, i) => ({ x: lastL[i].x + (q.x - lastL[i].x) * .55, y: lastL[i].y + (q.y - lastL[i].y) * .55, z: lastL[i].z + (q.z - lastL[i].z) * .55 })) : L; updateMask(Sm); lastL = Sm; masks.forEach(m => m.g.visible = true); } } catch (e) {} }
     if (lastL) { const fh = Math.hypot(lastL[10].x - lastL[152].x, lastL[10].y - lastL[152].y) || .3; mouthLevel = Math.max(0, Math.min(1, (Math.hypot(lastL[13].x - lastL[14].x, lastL[13].y - lastL[14].y) / fh - .04) * 6)); }
     tex.needsUpdate = true;
   }
