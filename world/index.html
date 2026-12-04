@@ -116,7 +116,7 @@ cvs.addEventListener('pointerup', e => { const dx = e.clientX - sx, dy = e.clien
 
 // ---------- camera + face ----------
 const vid = document.createElement('video'); vid.playsInline = true; vid.muted = true;
-const lo = document.createElement('canvas'); lo.width = 64; lo.height = 48; const lx = lo.getContext('2d', { willReadFrequently: true });
+const lo = document.createElement('canvas'); lo.width = 72; lo.height = 72; const FA = 4 / 3; let mb = null; const lx = lo.getContext('2d', { willReadFrequently: true });
 const det = document.createElement('canvas'); det.width = 64; det.height = 48; const dx = det.getContext('2d');
 const faceC = document.getElementById('face'), fx = faceC.getContext('2d');
 const tex = new T.CanvasTexture(lo); tex.magFilter = T.NearestFilter; tex.minFilter = T.NearestFilter; tex.colorSpace = T.SRGBColorSpace;
@@ -164,9 +164,9 @@ function updateMask(L) {
     const ok = t.filter(([a, b, c]) => { const d = (i, j) => Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]); return Math.max(d(a, b), d(b, c), d(c, a)) < .09; });
     ok.forEach(t => { const [a, b, c] = t, cr = (-(pts[b][0]) + pts[a][0]) * (-(pts[c][1]) + pts[a][1]) - (-(pts[b][1]) + pts[a][1]) * (-(pts[c][0]) + pts[a][0]); if (cr < 0) { t[1] = c; t[2] = b; } });
     tri = new Uint16Array(ok.flat()); maskGeo.setIndex(new T.BufferAttribute(tri, 1)); }
-  const aw = lo.width / lo.height; let cx = 0, cy = 0; L.forEach(p => { cx += p.x; cy += p.y; }); cx /= N; cy /= N;
+  const aw = FA; let cx = 0, cy = 0; L.forEach(p => { cx += p.x; cy += p.y; }); cx /= N; cy /= N;
   const fw = Math.hypot(L[454].x - L[234].x, (L[454].y - L[234].y) / aw) || .3, s = .95 / fw; faceXf = { cx, cy, s, aw };
-  for (let i = 0; i < N; i++) { const p = L[i]; pos[i * 3] = -(p.x - cx) * s; pos[i * 3 + 1] = -(p.y - cy) * s / aw; pos[i * 3 + 2] = -p.z * s; uv[i * 2] = p.x; uv[i * 2 + 1] = 1 - p.y; }
+  for (let i = 0; i < N; i++) { const p = L[i]; pos[i * 3] = -(p.x - cx) * s; pos[i * 3 + 1] = -(p.y - cy) * s / aw; pos[i * 3 + 2] = -p.z * s; }
   maskGeo.attributes.position.needsUpdate = true; maskGeo.attributes.uv.needsUpdate = true; maskGeo.computeBoundingSphere();
 }
 
@@ -276,12 +276,18 @@ function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   // camera feed -> crunchy texture + HUD face
   if (vid.readyState >= 2) {
-    const vw = vid.videoWidth, vh = vid.videoHeight, a = lo.width / lo.height, sw = Math.min(vw, vh * a), sh = sw / a;
+    const vw = vid.videoWidth, vh = vid.videoHeight, a = FA, sw = Math.min(vw, vh * a), sh = sw / a;
     lx.save(); lx.filter = `brightness(${gain.toFixed(2)}) contrast(${(1 + (gain - 1) * .35).toFixed(2)}) saturate(${Math.max(.6, 1.3 - gain * .25).toFixed(2)})`;
     dx.save(); dx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)})`; dx.translate(det.width, 0); dx.scale(-1, 1); dx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, det.width, det.height); dx.restore();
-    lx.drawImage(det, 0, 0, lo.width, lo.height); lx.restore();
+    // mask picture: cropped to just the face, so every pixel goes to the face
+    if (lastL && now - seenAt < 800) { let x0 = 1, y0 = 1, x1 = 0, y1 = 0; for (let i = 0; i < lastL.length; i += 3) { const q = lastL[i]; if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
+      const t = { x0: x0 - (x1 - x0) * .06, y0: y0 - (y1 - y0) * .06, w: (x1 - x0) * 1.12, h: (y1 - y0) * 1.12 }; mb = mb ? { x0: mb.x0 + (t.x0 - mb.x0) * .5, y0: mb.y0 + (t.y0 - mb.y0) * .5, w: mb.w + (t.w - mb.w) * .5, h: mb.h + (t.h - mb.h) * .5 } : t; }
+    { const b = mb || { x0: 0, y0: 0, w: 1, h: 1 }; lx.translate(lo.width, 0); lx.scale(-1, 1);
+      lx.drawImage(vid, (vw - sw) / 2 + (1 - (b.x0 + b.w)) * sw, (vh - sh) / 2 + b.y0 * sh, b.w * sw, b.h * sh, 0, 0, lo.width, lo.height); }
+    lx.restore();
+    if (lastL && mb) { for (let i = 0; i < N; i++) { uv[i * 2] = (lastL[i].x - mb.x0) / mb.w; uv[i * 2 + 1] = 1 - (lastL[i].y - mb.y0) / mb.h; } maskGeo.attributes.uv.needsUpdate = true; }
     // auto-exposure: aim the face area at mid-grey
-    if ((++expN & 7) === 0) { const d = lx.getImageData(lo.width * .3, lo.height * .2, lo.width * .4, lo.height * .6).data; let sum = 0; for (let i = 0; i < d.length; i += 16) sum += d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; const avg = sum / (d.length / 16);
+    if ((++expN & 7) === 0) { const d = lx.getImageData(lo.width * .2, lo.height * .2, lo.width * .6, lo.height * .6).data; let sum = 0; for (let i = 0; i < d.length; i += 16) sum += d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; const avg = sum / (d.length / 16);
       gain = Math.max(1, Math.min(4.5, gain * Math.pow(120 / Math.max(8, avg), .35))); }
     // HUD: crop to the face (from the full camera picture), smoothed, always filling the box
     if (lastL && now - seenAt < 800) { let x0 = 1, y0 = 1, x1 = 0, y1 = 0; for (let i = 0; i < lastL.length; i += 4) { const q = lastL[i]; if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
