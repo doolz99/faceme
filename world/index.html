@@ -60,7 +60,15 @@ body.inVoid #mapBox,body.inVoid #pad,body.inVoid #sayF{visibility:hidden}
 #view3d #gunC{position:absolute!important;inset:0;width:100%!important;height:100%!important}
 #mapWrap #map{width:100%;height:100%;display:block;background:#1d1f22;image-rendering:auto}
 #slotBig #note{position:absolute;top:4px;left:4px;z-index:3;max-width:calc(100% - 8px)}
-#rowModes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;flex:none}
+#youPanel{flex:none;display:flex;flex-direction:column;gap:5px;padding:8px;animation:ySlide .25s cubic-bezier(.2,.8,.2,1)}#youPanel[hidden]{display:none}
+@keyframes ySlide{from{transform:translateY(30px);opacity:0}}
+.yHead{display:flex;justify-content:space-between;align-items:center}.yHead button{font:inherit;color:#000;height:26px;padding:0 14px}
+.yLbl{font-weight:bold;font-size:11px}.yCap{font-size:10px;color:#404040;line-height:1.25}
+#ySeg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}#ySeg button{height:34px!important;font:bold 12px Tahoma,sans-serif!important}
+.yRow{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #808080;padding-top:5px}.yRow button{height:26px!important;font:11px Tahoma,sans-serif!important;padding:0 8px!important;min-width:104px}
+#youBtn{font:bold 11px Tahoma,sans-serif;color:#000;padding:0 8px;height:30px;white-space:nowrap}
+#rowType{display:flex;gap:4px}#rowType #sayF{flex:1;min-width:0}
+#rowModes{display:none!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;flex:none}
 #rowModes [role=group]{display:contents!important}
 #rowModes button{height:28px!important;font:11px Tahoma,sans-serif!important;padding:0 2px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #rowType{flex:none}
@@ -77,6 +85,15 @@ body.inVoid #slotSmall,body.inVoid #rowType{visibility:hidden}
   <div class="title"><span>FACEME WORLD</span><span style="display:flex;gap:3px" aria-hidden="true"><span class="out" style="width:14px;height:11px"></span><span class="out" style="width:14px;height:11px"></span></span></div>
   <div id="slotBig" class="in slot"><span class="slotTag" id="tagBig"></span></div>
   <div id="rowMid"><div id="slotSmall" class="in slot" role="button" tabindex="0" aria-label="Swap the two screens"><span class="slotTag">⇅ tap to swap</span></div><div id="side"></div></div>
+  <div id="youPanel" class="out" hidden>
+    <div class="yHead"><b>YOU</b><button class="out" id="yDone">Done</button></div>
+    <div class="yLbl">How much you show</div>
+    <div id="ySeg"></div>
+    <div id="yCap" class="yCap"></div>
+    <div class="yRow"><div><div class="yLbl">Voice</div><div class="yCap">masked disguises how you sound</div></div><span id="yVoice"></span></div>
+    <div class="yRow"><div><div class="yLbl">Hands</div><div class="yCap">how your hands show, when the camera sees them</div></div><span id="yHands"></span></div>
+    <div class="yRow"><div><div class="yLbl">Head walk</div><div class="yCap">tilt to turn, nod to step</div></div><span id="yHead"></span></div>
+  </div>
   <div id="rowModes"></div>
   <div id="rowType"></div>
   <div id="rowFoot"></div>
@@ -126,7 +143,7 @@ body.inVoid #slotSmall,body.inVoid #rowType{visibility:hidden}
   <div class="title"><span>FACEME_WORLD.EXE</span><span class="x out">✕</span></div>
   <div class="body">
     <div style="display:flex;gap:12px;align-items:flex-start"><svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="4" width="28" height="22" fill="#000080"/><rect x="5" y="7" width="22" height="16" fill="#3cff5a"/><rect x="10" y="12" width="4" height="4" fill="#000"/><rect x="18" y="12" width="4" height="4" fill="#000"/><rect x="11" y="18" width="10" height="2" fill="#000"/><rect x="12" y="26" width="8" height="3" fill="#808080"/></svg>
-    <div>Welcome to <b>FaceMe World</b>.<br><br>You start as a floating orb that types.<br>Use <b>Orb</b> / <b>Hidden</b> / <b>Face</b> up top to choose how much you show.<br>Your mic is on: use headphones.<br><br>Walk with the arrows, WASD or swipes.</div></div>
+    <div>Welcome to <b>FaceMe World</b>.<br><br>You start as a floating orb that types.<br>Tap <b>YOU</b> (or your own picture) to choose how much you show. Your camera image is only ever shown in Face mode.<br>Your mic is on: use headphones.<br><br>Tap the map to walk, or swipe on the 3D view.</div></div>
     <button id="go" class="btn out">Enter</button>
     <div id="err" style="color:#a00"></div>
   </div></div></div>
@@ -168,8 +185,12 @@ const slotBig = document.getElementById('slotBig'), slotSmall = document.getElem
 view3d.id = 'view3d'; mapWrap.id = 'mapWrap'; view3d.appendChild(cvs); view3d.appendChild(document.getElementById('nudgeC')); view3d.appendChild(document.getElementById('gunC')); mapWrap.appendChild(document.getElementById('map'));
 slotBig.appendChild(document.getElementById('note'));
 { const side = document.getElementById('side'), stats = document.createElement('div'); stats.className = 'stats'; side.appendChild(document.getElementById('faceBox')); document.querySelectorAll('#hud .stat').forEach(st => stats.appendChild(st)); side.appendChild(stats);
-  const modes = document.getElementById('rowModes'); [...document.getElementById('bar').children].forEach(c => modes.appendChild(c));
-  document.getElementById('rowType').appendChild(document.getElementById('sayF')); document.getElementById('rowFoot').appendChild(document.getElementById('ver')); }
+  const seg = document.getElementById('ySeg'); document.querySelectorAll('.modeB').forEach(b => seg.appendChild(b));
+  document.getElementById('yVoice').appendChild(document.getElementById('voiceBtn')); document.getElementById('yHands').appendChild(document.getElementById('handBtn')); document.getElementById('yHead').appendChild(document.getElementById('headBtn'));
+  const yb = document.createElement('button'); yb.id = 'youBtn'; yb.className = 'out'; yb.setAttribute('aria-expanded', 'false'); yb.textContent = 'YOU ▾'; document.getElementById('rowType').appendChild(yb);
+  document.getElementById('rowType').appendChild(document.getElementById('sayF'));
+  const MODE_CAP = { orb: 'Orb: just a light. No camera. Type and talk.', hidden: 'Hidden: the camera reads your face and hands, others see a mask. Your camera image is never shown.', face: 'Face: others see your camera face on the mask.' };
+  window._modeCap = MODE_CAP; document.getElementById('rowFoot').appendChild(document.getElementById('ver')); }
 let layoutReady = false, bigShow = 'map'; // the map is the main screen; tap the small one to swap
 function placeScreens() { const bigEl = bigShow === 'map' ? mapWrap : view3d, smallEl = bigShow === 'map' ? view3d : mapWrap; slotBig.insertBefore(bigEl, slotBig.firstChild); slotSmall.insertBefore(smallEl, slotSmall.firstChild);
   document.getElementById('tagBig').textContent = bigShow === 'map' ? 'tap a square to walk' : 'swipe to move'; if (layoutReady) resize(); }
@@ -477,7 +498,7 @@ const selfMask = { g: makeMask(), x: -60, z: -60, fx: -60, fz: -60, t: 1, still:
 selfMask.g.traverse(o => o.layers.set(1));
 let selfN = 0;
 function drawSelfHud(now) { const g = selfMask.g; g.position.set(0, -100 + Math.sin(now / 600) * .03, 0); g.rotation.set(0, 0, 0); g.userData.type.visible = false; g.userData.said.forEach(sp => sp.visible = false);
-  if (camOn && faceVid.srcObject !== vid.srcObject) { faceVid.srcObject = vid.srcObject; faceVid.play().catch(() => {}); }
+  if (camOn && faceVid.srcObject !== vid.srcObject) { faceVid.srcObject = vid.srcObject; faceVid.play().catch(() => {}); } faceVid.style.visibility = mode === 'face' ? 'visible' : 'hidden';
   if (++selfN % 30 === 0) faceVid.style.filter = `grayscale(.4) brightness(${Math.min(2.5, gain).toFixed(2)})`;
   const bg = scene.background, fog = scene.fog; scene.background = null; scene.fog = null; selfR.render(scene, selfCam); scene.background = bg; scene.fog = fog; }
 function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const opts = D.map(([dx, dz]) => ({ x: m.x + dx, z: m.z + dz })).filter(c => !isWall(c.x, c.z) && !(c.x === to.x && c.z === to.z));
@@ -973,11 +994,17 @@ function headTick(now) { if (!headWalk || !lastL || now - seenAt > 300) return; 
   else if (pt > .07) { move('F'); headNext = now + 260; } else if (pt < -.07) { move('B'); headNext = now + 400; } }
 let lastTypeKey = '', perfN = 0, perfT = 0, hitches = [], perfFps = 0;
 let hb = null, ft = 1 / 60, fc = 0, seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
-const BUILD = 110; // bumped on every push, so you can tell a stale page from a slow fix
+const BUILD = 111; // bumped on every push, so you can tell a stale page from a slow fix
 const verEl = document.getElementById('ver');
 // tap the version line to move tracking between the background worker and the main thread (remembered)
 verEl.addEventListener('click', () => { if (!camOn) return; trkPref = trk ? 'main' : 'bg'; try { localStorage.setItem('fmTrk', trkPref); } catch (e) {}
   faceDel = handDel = ''; if (trkPref === 'main') mainThreadTracking('your choice'); else { lm = null; handLm = null; startTracking(); } });
+let lookP = 0, lookY = 0, lookBase = null;
+function lookTick(now, dt) { let tp = 0, ty = 0; const L = lastL;
+  if (L && mode !== 'orb' && now - seenAt < 500 && !headWalk && !inVoid) { const ex = (L[33].x + L[263].x) / 2, yaw = (L[1].x - ex) / Math.max(.01, Math.abs(L[263].x - L[33].x)), pit = headPose(L).pitch;
+    if (!lookBase) lookBase = { yaw, pit }; lookBase.yaw += (yaw - lookBase.yaw) * dt * .05; lookBase.pit += (pit - lookBase.pit) * dt * .05;
+    ty = Math.max(-.45, Math.min(.45, -(yaw - lookBase.yaw) * 1.1)); tp = Math.max(-.4, Math.min(.4, -(pit - lookBase.pit) * 3)); }
+  const k = Math.min(1, dt * 8); lookP += (tp - lookP) * k; lookY += (ty - lookY) * k; }
 function frame(now) {
   const rawDt = now - last; perfN++; if (rawDt > 60) hitches.push(now); if (now - perfT > 1000) { perfFps = Math.round(perfN * 1000 / (now - perfT)); perfN = 0; perfT = now; hitches = hitches.filter(t => now - t < 10000);
     verEl.textContent = 'v' + BUILD + ' · ' + perfFps + ' fps · ' + hitches.length + ' stutters/10s · face ' + (trk ? 'bg' : lm ? 'main' : 'off') + (faceDel ? '-' + faceDel.toLowerCase() : '') + ' · hands ' + (handsInWorker ? 'bg' : handLm ? 'main' : 'off') + (handDel ? '-' + handDel.toLowerCase() : '') + ' · tap to switch'; }
@@ -1021,7 +1048,7 @@ function frame(now) {
   tw = Math.min(1, tw + dt / .08); const e = 1 - (1 - tw) * (1 - tw);
   const p = cellPos(from.x + (to.x - from.x) * e, from.z + (to.z - from.z) * e), a = from.a + (to.a - from.a) * e;
   bump *= .85; stepT *= .9;
-  cam.position.set(p.x + Math.sin(a) * -bump * .15 * -1, 1.25 + Math.sin(tw * Math.PI) * .05 * (stepT > .1 ? 1 : 0), p.z); cam.rotation.set(0, a, 0);
+  cam.position.set(p.x + Math.sin(a) * -bump * .15 * -1, 1.25 + Math.sin(tw * Math.PI) * .05 * (stepT > .1 ? 1 : 0), p.z); cam.rotation.order = 'YXZ'; lookTick(now, dt); cam.rotation.set(lookP, a + lookY, 0); cam.position.y += lookP * .22;
   // masks
   let near = 0;
   masks.forEach((m, i) => { wander(m, now); m.t = Math.min(1, m.t + dt / .5); const k = m.t * m.t * (3 - 2 * m.t);
@@ -1057,7 +1084,12 @@ sayIn.addEventListener('keydown', e => e.stopPropagation());
 let camOn = false;
 async function ensureCamera() { if (camOn) return true; try { vid.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false }); await vid.play(); camOn = true; startTracking(); return true; }
   catch (e) { document.getElementById('note').textContent = 'camera unavailable (' + e.name + '): staying an orb'; return false; } }
-const modeBtns = [...document.querySelectorAll('.modeB')], markMode = () => modeBtns.forEach(b => b.classList.toggle('on', b.dataset.m === mode)); markMode();
+const MODE_LBL = { orb: '● ORB', hidden: '◐ MASK', face: '☺ FACE' };
+const modeBtns = [...document.querySelectorAll('.modeB')], markMode = () => { modeBtns.forEach(b => b.classList.toggle('on', b.dataset.m === mode)); const yb = document.getElementById('youBtn'); if (yb) yb.textContent = MODE_LBL[mode] + ' ▾'; document.getElementById('yCap').textContent = window._modeCap[mode]; }; markMode();
+// the YOU panel: tap the button (or your own picture) to open; it pushes the big screen up until you're done
+const youPanel = document.getElementById('youPanel'), setYou = open => { youPanel.hidden = !open; document.getElementById('youBtn').setAttribute('aria-expanded', open ? 'true' : 'false'); requestAnimationFrame(resize); };
+document.getElementById('youBtn').addEventListener('click', () => setYou(youPanel.hidden)); document.getElementById('yDone').addEventListener('click', () => setYou(false));
+document.getElementById('faceBox').addEventListener('click', () => setYou(true)); document.getElementById('faceBox').style.cursor = 'pointer';
 modeBtns.forEach(b => b.addEventListener('click', async () => { const next = b.dataset.m; if (next === mode) return;
   if (next !== 'orb' && !(await ensureCamera())) return;
   if (next === 'face') revealT = performance.now();
