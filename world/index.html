@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Face Me · World (prototype)</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:ui-monospace,Menlo,monospace;color:#d8ffe0;touch-action:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;left:0;right:0;bottom:0;height:116px;background:linear-gradient(#2b2b2b,#141414);border-top:3px solid #4a4a4a;display:flex;align-items:center;justify-content:center;gap:18px}
+#hud .stat{width:90px;text-align:center;font-size:12px;color:#c9c9c9;line-height:1.3}
+#hud .stat b{display:block;font-size:26px;color:#ff3b3b;font-weight:700}
+#face{width:96px;height:96px;image-rendering:pixelated;border:3px solid #555;background:#000}
+#pad{position:fixed;right:12px;bottom:128px;display:grid;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,56px);gap:6px}
+#pad button{background:rgba(20,30,22,.75);border:1px solid #3c5a44;color:#d8ffe0;font-size:22px;border-radius:10px}
+#pad .up{grid-column:2}
+#msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#000;z-index:5;text-align:center;padding:24px}
+#msg button{font:inherit;font-size:18px;padding:14px 26px;background:#ff3b3b;color:#120606;border:0;border-radius:12px;font-weight:700}
+#note{position:fixed;top:10px;left:10px;font-size:11px;color:#7fae8a;max-width:60vw}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="note">prototype · the masks are all you for now</div>
+<div id="pad">
+  <button class="up" id="bF" aria-label="Step forward">▲</button>
+  <button id="bL" aria-label="Turn left">◀</button>
+  <button id="bB" aria-label="Step back">▼</button>
+  <button id="bR" aria-label="Turn right">▶</button>
+</div>
+<div id="hud">
+  <div class="stat"><b id="sRoom">01</b>ROOM</div>
+  <canvas id="face" width="48" height="48"></canvas>
+  <div class="stat"><b id="sNear">0</b>NEAR</div>
+</div>
+<div id="msg"><div style="font-size:28px;color:#ff3b3b">FACE ME · WORLD</div><div style="font-size:13px;color:#9fb">walk with the arrows or WASD.<br>your face becomes a floating mask.</div><button id="go">ENTER</button><div id="err" style="font-size:12px;color:#f88"></div></div>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+<script type="module">
+import * as T from 'three';
+const VENDOR = '../vendor/mediapipe/';
+const LM_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+
+// ---------- map ----------
+const MAP = [
+  '###########',
+  '#...#.....#',
+  '#.#.#.###.#',
+  '#.#...#...#',
+  '#.###.#.#.#',
+  '#.....M.#.#',
+  '###.###.#.#',
+  '#...#.....#',
+  '###########'];
+const C = 2.2, WH = 2.4;
+const isWall = (x, z) => !MAP[z] || !MAP[z][x] || MAP[z][x] === '#';
+const cellPos = (x, z) => new T.Vector3(x * C, 0, z * C);
+
+// ---------- renderer / world ----------
+const cvs = document.getElementById('gl');
+const R = new T.WebGLRenderer({ canvas: cvs, antialias: true });
+R.setPixelRatio(Math.min(2, devicePixelRatio));
+const scene = new T.Scene(); scene.background = new T.Color(0x000000); scene.fog = new T.Fog(0x000000, 3, 15);
+const cam = new T.PerspectiveCamera(70, 1, .05, 60);
+const LINE = 0x7dffa0;
+const wallFill = new T.MeshBasicMaterial({ color: 0x020503, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+const edgeMat = new T.LineBasicMaterial({ color: LINE, fog: true });
+const boxG = new T.BoxGeometry(C, WH, C), boxE = new T.EdgesGeometry(boxG);
+for (let z = 0; z < MAP.length; z++) for (let x = 0; x < MAP[z].length; x++) {
+  if (!isWall(x, z)) continue;
+  const p = cellPos(x, z); const m = new T.Mesh(boxG, wallFill); m.position.set(p.x, WH / 2, p.z); scene.add(m);
+  const e = new T.LineSegments(boxE, edgeMat); e.position.copy(m.position); scene.add(e);
+}
+// floor grid
+const W = MAP[0].length, H = MAP.length;
+const grid = new T.GridHelper(Math.max(W, H) * C, Math.max(W, H), 0x2f6a40, 0x1a3a24);
+grid.position.set((W - 1) * C / 2, 0.001, (H - 1) * C / 2); grid.material.fog = true; scene.add(grid);
+const ceil = grid.clone(); ceil.position.y = WH; scene.add(ceil);
+
+// ---------- player (grid step) ----------
+let px = 1, pz = 1, dir = 2; // 0=N(-z) 1=E 2=S 3=W
+const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+let from = { x: px, z: pz, a: -dir * Math.PI / 2 }, to = { ...from }, tw = 1;
+function move(kind) {
+  if (tw < 1) return;
+  from = { x: to.x, z: to.z, a: to.a };
+  if (kind === 'L') { dir = (dir + 3) % 4; to = { ...to, a: to.a + Math.PI / 2 }; }
+  else if (kind === 'R') { dir = (dir + 1) % 4; to = { ...to, a: to.a - Math.PI / 2 }; }
+  else { const s = kind === 'F' ? 1 : -1, nx = to.x + D[dir][0] * s, nz = to.z + D[dir][1] * s; if (isWall(nx, nz)) { bump = 1; return; } to = { ...to, x: nx, z: nz }; stepT = 1; }
+  tw = 0;
+}
+let bump = 0, stepT = 0;
+addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (k === 'w' || k === 'arrowup') move('F'); else if (k === 's' || k === 'arrowdown') move('B'); else if (k === 'a' || k === 'arrowleft') move('L'); else if (k === 'd' || k === 'arrowright') move('R'); });
+[['bF', 'F'], ['bB', 'B'], ['bL', 'L'], ['bR', 'R']].forEach(([id, k]) => document.getElementById(id).addEventListener('pointerdown', e => { e.preventDefault(); move(k); }));
+// swipe
+let sx = 0, sy = 0; cvs.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; });
+cvs.addEventListener('pointerup', e => { const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.hypot(dx, dy) < 30) return; if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'R' : 'L'); else move(dy < 0 ? 'F' : 'B'); });
+
+// ---------- camera + face ----------
+const vid = document.createElement('video'); vid.playsInline = true; vid.muted = true;
+const lo = document.createElement('canvas'); lo.width = 128; lo.height = 96; const lx = lo.getContext('2d');
+const faceC = document.getElementById('face'), fx = faceC.getContext('2d');
+const tex = new T.CanvasTexture(lo); tex.magFilter = T.NearestFilter; tex.minFilter = T.NearestFilter; tex.colorSpace = T.SRGBColorSpace;
+let lm = null, tri = null;
+
+// mask geometry: 478 face points, triangulated once, video stretched over it
+const N = 478, maskGeo = new T.BufferGeometry();
+const pos = new Float32Array(N * 3), uv = new Float32Array(N * 2);
+maskGeo.setAttribute('position', new T.BufferAttribute(pos, 3)); maskGeo.setAttribute('uv', new T.BufferAttribute(uv, 2));
+const maskMat = new T.MeshBasicMaterial({ map: tex, side: T.DoubleSide, fog: true });
+const wireMat = new T.MeshBasicMaterial({ color: LINE, wireframe: true, transparent: true, opacity: .12, fog: true });
+function makeMask() { const g = new T.Group(); const m = new T.Mesh(maskGeo, maskMat); const w = new T.Mesh(maskGeo, wireMat); g.add(m, w); g.visible = false; scene.add(g); return g; }
+
+function delaunay(pts) { // Bowyer-Watson, fine for ~478 points once
+  const big = [[-10, -10], [10, -10], [0, 10]], P = pts.concat(big), n = pts.length;
+  let tris = [[n, n + 1, n + 2]];
+  const circ = (a, b, c) => { const [ax, ay] = P[a], [bx, by] = P[b], [cx, cy] = P[c], d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by)); if (Math.abs(d) < 1e-12) return [0, 0, 1e18];
+    const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d, uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d; return [ux, uy, (ax - ux) ** 2 + (ay - uy) ** 2]; };
+  let cc = tris.map(t => circ(...t));
+  for (let i = 0; i < n; i++) { const [x, y] = P[i], bad = [], keep = [], keepC = [];
+    tris.forEach((t, k) => { const c = cc[k]; if ((x - c[0]) ** 2 + (y - c[1]) ** 2 < c[2]) bad.push(t); else { keep.push(t); keepC.push(c); } });
+    const edges = new Map(); bad.forEach(t => [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]].forEach(([a, b]) => { const key = a < b ? a + ',' + b : b + ',' + a; edges.set(key, edges.has(key) ? null : [a, b]); }));
+    tris = keep; cc = keepC; edges.forEach(e => { if (e) { const t = [e[0], e[1], i]; tris.push(t); cc.push(circ(...t)); } }); }
+  return tris.filter(t => t[0] < n && t[1] < n && t[2] < n);
+}
+
+function updateMask(L) {
+  if (!tri) { const pts = L.map(p => [p.x, p.y]); const t = delaunay(pts);
+    // drop long skinny triangles that bridge across the face edge
+    const ok = t.filter(([a, b, c]) => { const d = (i, j) => Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]); return Math.max(d(a, b), d(b, c), d(c, a)) < .09; });
+    tri = new Uint16Array(ok.flat()); maskGeo.setIndex(new T.BufferAttribute(tri, 1)); }
+  const aw = lo.width / lo.height; let cx = 0, cy = 0; L.forEach(p => { cx += p.x; cy += p.y; }); cx /= N; cy /= N;
+  const fw = Math.hypot(L[454].x - L[234].x, (L[454].y - L[234].y) / aw) || .3, s = .95 / fw;
+  for (let i = 0; i < N; i++) { const p = L[i]; pos[i * 3] = -(p.x - cx) * s; pos[i * 3 + 1] = -(p.y - cy) * s / aw; pos[i * 3 + 2] = -p.z * s; uv[i * 2] = p.x; uv[i * 2 + 1] = 1 - p.y; }
+  maskGeo.attributes.position.needsUpdate = true; maskGeo.attributes.uv.needsUpdate = true; maskGeo.computeBoundingSphere();
+}
+
+// ---------- masks in the world: one at the mirror spot, a few wanderers ----------
+const masks = [];
+let mirror = null; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (MAP[z][x] === 'M') mirror = { x, z };
+const floors = []; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (!isWall(x, z)) floors.push({ x, z });
+masks.push({ g: makeMask(), x: mirror.x, z: mirror.z, fx: mirror.x, fz: mirror.z, t: 1, still: true });
+[[9, 1], [9, 7], [1, 7]].forEach(([x, z]) => masks.push({ g: makeMask(), x, z, fx: x, fz: z, t: 1, next: 0 }));
+function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const opts = D.map(([dx, dz]) => ({ x: m.x + dx, z: m.z + dz })).filter(c => !isWall(c.x, c.z) && !(c.x === to.x && c.z === to.z));
+  if (!opts.length) return; const c = opts[Math.random() * opts.length | 0]; m.fx = m.x; m.fz = m.z; m.x = c.x; m.z = c.z; m.t = 0; m.next = now + 900 + Math.random() * 1800; }
+
+// ---------- loop ----------
+function resize() { const w = innerWidth, h = innerHeight - 116; R.setSize(w, h, false); cvs.style.height = h + 'px'; cam.aspect = w / h; cam.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+let last = performance.now(), lmTs = 0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  // camera feed -> crunchy texture + HUD face
+  if (vid.readyState >= 2) {
+    const vw = vid.videoWidth, vh = vid.videoHeight, a = lo.width / lo.height, sw = Math.min(vw, vh * a), sh = sw / a;
+    lx.save(); lx.translate(lo.width, 0); lx.scale(-1, 1); lx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, lo.width, lo.height); lx.restore(); tex.needsUpdate = true;
+    fx.drawImage(lo, (lo.width - lo.height) / 2, 0, lo.height, lo.height, 0, 0, 48, 48);
+    if (lm) { try { const ts = Math.max(now, lmTs + 1); lmTs = ts; const r = lm.detectForVideo(lo, ts); const L = r.faceLandmarks && r.faceLandmarks[0];
+      if (L) { updateMask(L); masks.forEach(m => m.g.visible = true); } } catch (e) {} }
+  }
+  // player
+  tw = Math.min(1, tw + dt / .22); const e = tw * tw * (3 - 2 * tw);
+  const p = cellPos(from.x + (to.x - from.x) * e, from.z + (to.z - from.z) * e), a = from.a + (to.a - from.a) * e;
+  bump *= .85; stepT *= .9;
+  cam.position.set(p.x + Math.sin(a) * -bump * .15 * -1, 1.25 + Math.sin(tw * Math.PI) * .05 * (stepT > .1 ? 1 : 0), p.z); cam.rotation.set(0, a, 0);
+  // masks
+  let near = 0;
+  masks.forEach((m, i) => { wander(m, now); m.t = Math.min(1, m.t + dt / .5); const k = m.t * m.t * (3 - 2 * m.t);
+    const q = cellPos(m.fx + (m.x - m.fx) * k, m.fz + (m.z - m.fz) * k); m.g.position.set(q.x, 1.25 + Math.sin(now / 600 + i * 2) * .08, q.z);
+    m.g.lookAt(cam.position.x, m.g.position.y, cam.position.z); m.g.scale.setScalar(.55);
+    if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
+  document.getElementById('sNear').textContent = near;
+  R.render(scene, cam);
+  requestAnimationFrame(frame);
+}
+
+document.getElementById('go').addEventListener('click', async () => {
+  const err = document.getElementById('err');
+  try { vid.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false }); await vid.play(); }
+  catch (e) { err.textContent = 'camera blocked: ' + e.message; return; }
+  document.getElementById('msg').style.display = 'none'; requestAnimationFrame(frame);
+  try { const v = await import(new URL(VENDOR + 'vision_bundle.mjs', location.href).href); const fs = await v.FilesetResolver.forVisionTasks(new URL(VENDOR + 'wasm', location.href).href);
+    const o = d => ({ baseOptions: { modelAssetPath: LM_URL, delegate: d }, runningMode: 'VIDEO', numFaces: 1 });
+    lm = await v.FaceLandmarker.createFromOptions(fs, o('GPU')).catch(() => v.FaceLandmarker.createFromOptions(fs, o('CPU'))); }
+  catch (e) { document.getElementById('note').textContent = 'face tracking failed to load: ' + e.message; }
+});
+</script>
+</body>
+</html>
