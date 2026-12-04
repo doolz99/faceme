@@ -31,7 +31,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 </head>
 <body>
 <canvas id="gl"></canvas>
-<div id="bar" class="out"><div id="note" class="in">FaceMe World · prototype · the masks are all you for now</div><button id="modeBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000;font-weight:700">Orb ▸</button><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button></div>
+<div id="bar" class="out"><div id="note" class="in">FaceMe World · prototype · the masks are all you for now</div><button id="modeBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000;font-weight:700">Orb ▸</button><button id="micBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Mic: off</button><button id="handBtn" class="out" style="font:inherit;height:20px;padding:0 8px;color:#000">Hands: Glove</button></div>
 <div id="pad">
   <button class="up out" id="bF" aria-label="Step forward">▲</button>
   <button class="out" id="bL" aria-label="Turn left">◀</button>
@@ -40,7 +40,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 </div>
 <form id="sayF" class="out" style="position:fixed;left:8px;bottom:124px;display:flex;gap:4px;padding:4px;width:min(calc(100vw - 194px),340px);box-sizing:border-box"><label for="say" style="position:absolute;left:-9999px">Type</label><input id="say" class="in" autocomplete="off" placeholder="type… (Enter to send)" style="flex:1;min-width:0;height:24px;font:inherit;padding:0 6px;background:#fff;color:#000;outline:none"><button class="out" style="font:inherit;color:#000;padding:0 10px">Say</button></form>
 <div id="hud" class="out">
-  <div class="stat"><div class="lcd in" id="sRoom">01</div>ROOM</div>
+  <div class="stat"><div class="lcd in" id="sRoom">1</div>HERE</div>
   <canvas id="face" class="in" width="48" height="48"></canvas>
   <div class="stat"><div class="lcd in" id="sNear">0</div>NEAR</div>
 </div>
@@ -60,15 +60,15 @@ const LM_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/
 
 // ---------- map ----------
 const MAP = [
-  '###########',
-  '#...#.....#',
-  '#.#.#.###.#',
-  '#.#...#...#',
-  '#.###.#.#.#',
-  '#.....M.#.#',
-  '###.###.#.#',
-  '#...#.....#',
-  '###########'];
+  '#########',
+  '#...M...#',
+  '#.......#',
+  '#.......#',
+  '#.......#',
+  '#.......#',
+  '#.......#',
+  '#.......#',
+  '#########'];
 const C = 2.2, WH = 2.4;
 const isWall = (x, z) => !MAP[z] || !MAP[z][x] || MAP[z][x] === '#';
 const cellPos = (x, z) => new T.Vector3(x * C, 0, z * C);
@@ -97,7 +97,7 @@ const floorMat = new T.MeshStandardMaterial({ color: 0x16181a, roughness: 1 }); 
 const ceilM = floorM.clone(); ceilM.rotation.x = Math.PI / 2; ceilM.position.y = WH + .02; scene.add(ceilM);
 
 // ---------- player (grid step) ----------
-let px = 1, pz = 1, dir = 2; // 0=N(-z) 1=E 2=S 3=W
+let px = 2 + (Math.random() * 5 | 0), pz = 6, dir = 0; // 0=N(-z) 1=E 2=S 3=W
 const D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 let from = { x: px, z: pz, a: -dir * Math.PI / 2 }, to = { ...from }, tw = 1;
 function move(kind) {
@@ -127,8 +127,11 @@ let lm = null, tri = null;
 const N = 478, maskGeo = new T.BufferGeometry();
 const pos = new Float32Array(N * 3), uv = new Float32Array(N * 2);
 maskGeo.setAttribute('position', new T.BufferAttribute(pos, 3)); maskGeo.setAttribute('uv', new T.BufferAttribute(uv, 2));
+const EYE_L = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246], EYE_R = [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466];
+const LIP_I = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191];
+const hiddenGeo = new T.BufferGeometry(); hiddenGeo.setAttribute('position', maskGeo.getAttribute('position')); hiddenGeo.setAttribute('uv', maskGeo.getAttribute('uv'));
 const maskMat = new T.MeshBasicMaterial({ map: tex, side: T.FrontSide, fog: false });
-const hiddenMat = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x8a8a86, roughness: .55, flatShading: true, side: T.FrontSide });
+const hiddenMat = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x8a8a86, roughness: .55, flatShading: true, side: T.DoubleSide });
 // the back: flat green glow with a subtle digital shimmer (animated each frame)
 const backC = document.createElement('canvas'); backC.width = 32; backC.height = 32; const bcx = backC.getContext('2d');
 const woodTex = new T.CanvasTexture(backC); woodTex.magFilter = T.NearestFilter; woodTex.minFilter = T.NearestFilter; woodTex.colorSpace = T.SRGBColorSpace;
@@ -144,6 +147,7 @@ const haloTex = (() => { const c = document.createElement('canvas'); c.width = c
   gr.addColorStop(0, 'rgba(220,255,200,.9)'); gr.addColorStop(.25, 'rgba(90,255,110,.55)'); gr.addColorStop(.6, 'rgba(20,200,60,.18)'); gr.addColorStop(1, 'rgba(0,120,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; })();
 const haloMat = new T.SpriteMaterial({ map: haloTex, blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
 function makeMask() { const g = new T.Group(); const m = new T.Mesh(maskGeo, maskMat), bk = new T.Mesh(maskGeo, backMat), w = new T.Mesh(maskGeo, wireMat); g.add(m, bk, w); scene.add(g);
+  const hm = new T.Mesh(hiddenGeo, hiddenMat); hm.frustumCulled = false; g.add(hm); hm.visible = false; g.userData.hiddenMesh = hm;
   g.userData.face = [m, bk, w]; g.userData.faceMesh = m; [m, bk, w].forEach(x => x.visible = false);
   const orb = new T.Sprite(orbMat), core = new T.Sprite(orbCoreMat); orb.scale.setScalar(1.2); core.scale.setScalar(.35); g.add(orb, core); g.userData.orb = [orb, core];
   const ty = new T.Sprite(typeMat); ty.position.set(0, .85, 0); ty.scale.set(2.4, .6, 1); g.add(ty); g.userData.type = ty;
@@ -164,17 +168,19 @@ function delaunay(pts) { // Bowyer-Watson, fine for ~478 points once
   return tris.filter(t => t[0] < n && t[1] < n && t[2] < n);
 }
 
-function updateMask(L) {
-  if (!tri) { const pts = L.map(p => [p.x, p.y]); const t = delaunay(pts);
-    // drop long skinny triangles that bridge across the face edge
-    const ok = t.filter(([a, b, c]) => { const d = (i, j) => Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]); return Math.max(d(a, b), d(b, c), d(c, a)) < .09; });
-    ok.forEach(t => { const [a, b, c] = t, cr = (-(pts[b][0]) + pts[a][0]) * (-(pts[c][1]) + pts[a][1]) - (-(pts[b][1]) + pts[a][1]) * (-(pts[c][0]) + pts[a][0]); if (cr < 0) { t[1] = c; t[2] = b; } });
-    tri = new Uint16Array(ok.flat()); maskGeo.setIndex(new T.BufferAttribute(tri, 1)); }
-  const aw = FA; let cx = 0, cy = 0; L.forEach(p => { cx += p.x; cy += p.y; }); cx /= N; cy /= N;
-  const fw = Math.hypot(L[454].x - L[234].x, (L[454].y - L[234].y) / aw) || .3, s = .95 / fw; faceXf = { cx, cy, s, aw };
-  for (let i = 0; i < N; i++) { const p = L[i]; pos[i * 3] = -(p.x - cx) * s; pos[i * 3 + 1] = -(p.y - cy) * s / aw; pos[i * 3 + 2] = -p.z * s; }
-  maskGeo.attributes.position.needsUpdate = true; maskGeo.attributes.uv.needsUpdate = true; maskGeo.computeBoundingSphere();
-}
+let TOPO = null;
+function ensureTopo(L) { if (TOPO) return; const pts = L.map(p => [p.x, p.y]); const t = delaunay(pts);
+  const ok = t.filter(([a, b, c]) => { const d = (i, j) => Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]); return Math.max(d(a, b), d(b, c), d(c, a)) < .09; });
+  ok.forEach(t => { const [a, b, c] = t, cr = (-(pts[b][0]) + pts[a][0]) * (-(pts[c][1]) + pts[a][1]) - (-(pts[b][1]) + pts[a][1]) * (-(pts[c][0]) + pts[a][0]); if (cr < 0) { t[1] = c; t[2] = b; } });
+  const inside = (poly, x, y) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = pts[poly[i]], b = pts[poly[j]]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  const holes = [EYE_L, EYE_R, LIP_I], hidT = ok.filter(([a, b, c]) => { const x = (pts[a][0] + pts[b][0] + pts[c][0]) / 3, y = (pts[a][1] + pts[b][1] + pts[c][1]) / 3; return !holes.some(h => inside(h, x, y)); });
+  TOPO = { full: new T.BufferAttribute(new Uint16Array(ok.flat()), 1), hid: new T.BufferAttribute(new Uint16Array(hidT.flat()), 1) };
+  maskGeo.setIndex(TOPO.full); hiddenGeo.setIndex(TOPO.hid); tri = true; }
+function writeFace(arr, L, aw) { let cx = 0, cy = 0; L.forEach(p => { cx += p.x; cy += p.y; }); cx /= N; cy /= N;
+  const fw = Math.hypot(L[454].x - L[234].x, (L[454].y - L[234].y) / aw) || .3, s = .95 / fw;
+  for (let i = 0; i < N; i++) { const p = L[i]; arr[i * 3] = -(p.x - cx) * s; arr[i * 3 + 1] = -(p.y - cy) * s / aw; arr[i * 3 + 2] = -p.z * s; } return { cx, cy, s, aw }; }
+function updateMask(L) { ensureTopo(L); faceXf = writeFace(pos, L, FA);
+  maskGeo.attributes.position.needsUpdate = true; maskGeo.attributes.uv.needsUpdate = true; maskGeo.computeBoundingSphere(); }
 
 // ---------- orb + live typing ----------
 const glowTex = (inner, outer) => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, inner); gr.addColorStop(.35, outer); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; };
@@ -213,11 +219,11 @@ function makeHandGeos() { // per hand: a glove (boxes per bone + palm slab) and 
 const handGeos = [makeHandGeos(), makeHandGeos()];
 function attachHands(group) { const out = handGeos.map(h => { const mg = new T.Mesh(h.g, gloveMat), mr = new T.Mesh(h.r, realMat); mg.visible = mr.visible = false; mg.frustumCulled = mr.frustumCulled = false; group.add(mg, mr); return { mg, mr }; }); group.userData.hands = out; }
 const V3 = (x, y, z) => new T.Vector3(x, y, z);
-function toLocal(p) { const f = faceXf; return V3(-(p.x - f.cx) * f.s, -(p.y - f.cy) * f.s / f.aw, -p.z * f.s * 1.2 + .15); }
-function buildHand(k, L) {
-  const P = L.map(toLocal), hs = P[0].distanceTo(P[9]) || .3, w = hs * .12;
+function toLocal(p, xf) { const f = xf || faceXf; return V3(-(p.x - f.cx) * f.s, -(p.y - f.cy) * f.s / f.aw, -p.z * f.s * 1.2 + .15); }
+function buildHand(k, L, geos = handGeos, xf = faceXf, glovesOnly = false) {
+  const P = L.map(q => toLocal(q, xf)), hs = P[0].distanceTo(P[9]) || .3, w = hs * .12;
   // glove: a box around each bone + a thick palm
-  const ga = handGeos[k].g.attributes.position.array; let o = 0;
+  const ga = geos[k].g.attributes.position.array; let o = 0;
   const push = v => { ga[o++] = v.x; ga[o++] = v.y; ga[o++] = v.z; };
   const quad = (a, b, c, d) => { push(a); push(b); push(c); push(a); push(c); push(d); };
   BONES.forEach(([i, j], bi) => { const a = P[i], b = P[j], d = b.clone().sub(a).normalize(); let u = d.clone().cross(V3(0, 0, 1)); if (u.lengthSq() < 1e-4) u = d.clone().cross(V3(0, 1, 0)); u.normalize(); const v = d.clone().cross(u).normalize();
@@ -227,13 +233,13 @@ function buildHand(k, L) {
   const n = P[5].clone().sub(P[0]).cross(P[17].clone().sub(P[0])).normalize().multiplyScalar(w * 1.1), ctr = PALM.reduce((s2, i) => s2.add(P[i]), V3(0, 0, 0)).multiplyScalar(1 / PALM.length);
   for (let i = 0; i < PALM.length; i++) { const a = P[PALM[i]], b = P[PALM[(i + 1) % PALM.length]]; push(ctr.clone().add(n)); push(a.clone().add(n)); push(b.clone().add(n)); push(ctr.clone().sub(n)); push(b.clone().sub(n)); push(a.clone().sub(n)); }
   for (let i = 0; i < PALM.length; i++) { const a = P[PALM[i]], b = P[PALM[(i + 1) % PALM.length]]; quad(a.clone().add(n), a.clone().sub(n), b.clone().sub(n), b.clone().add(n)); }
-  handGeos[k].g.attributes.position.needsUpdate = true; handGeos[k].g.setDrawRange(0, o / 3); handGeos[k].g.computeVertexNormals();
+  geos[k].g.attributes.position.needsUpdate = true; geos[k].g.setDrawRange(0, o / 3); geos[k].g.computeVertexNormals(); if (glovesOnly) return;
   // real: a strip of camera picture along each bone + the palm
   const ra = handGeos[k].r.attributes.position.array, ru = handGeos[k].r.attributes.uv.array; let q = 0, qu = 0;
   const pv = (x, y, z, ux, uy) => { ra[q++] = x; ra[q++] = y; ra[q++] = z; ru[qu++] = ux; ru[qu++] = 1 - uy; };
   const img = L, hw = Math.hypot(L[0].x - L[9].x, L[0].y - L[9].y) * .24;
   BONES.forEach(([i, j]) => { const a = img[i], b = img[j], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1e-6, nx = -dy / l * hw, ny = dx / l * hw;
-    const cs = [[a.x + nx, a.y + ny, a.z], [a.x - nx, a.y - ny, a.z], [b.x - nx, b.y - ny, b.z], [b.x + nx, b.y + ny, b.z]].map(([x, y, z]) => { const v = toLocal({ x, y, z }); return [v.x, v.y, v.z, x, y]; });
+    const cs = [[a.x + nx, a.y + ny, a.z], [a.x - nx, a.y - ny, a.z], [b.x - nx, b.y - ny, b.z], [b.x + nx, b.y + ny, b.z]].map(([x, y, z]) => { const v = toLocal({ x, y, z }, xf); return [v.x, v.y, v.z, x, y]; });
     [0, 1, 2, 0, 2, 3].forEach(t => pv(...cs[t])); });
   const pc = { x: 0, y: 0, z: 0 }; PALM.forEach(i => { pc.x += img[i].x / 6; pc.y += img[i].y / 6; pc.z += img[i].z / 6; });
   const grow = pp => ({ x: pc.x + (pp.x - pc.x) * 1.3, y: pc.y + (pp.y - pc.y) * 1.3, z: pp.z });
@@ -262,7 +268,6 @@ const masks = [];
 let mirror = null; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (MAP[z][x] === 'M') mirror = { x, z };
 const floors = []; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (!isWall(x, z)) floors.push({ x, z });
 masks.push({ g: makeMask(), x: mirror.x, z: mirror.z, fx: mirror.x, fz: mirror.z, t: 1, still: true });
-[[9, 1], [9, 7], [1, 7]].forEach(([x, z]) => masks.push({ g: makeMask(), x, z, fx: x, fz: z, t: 1, next: 0 }));
 function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const opts = D.map(([dx, dz]) => ({ x: m.x + dx, z: m.z + dz })).filter(c => !isWall(c.x, c.z) && !(c.x === to.x && c.z === to.z));
   if (!opts.length) return; const c = opts[Math.random() * opts.length | 0]; m.fx = m.x; m.fz = m.z; m.x = c.x; m.z = c.z; m.t = 0; m.next = now + 900 + Math.random() * 1800; }
 
@@ -287,6 +292,86 @@ async function startTracking() {
     trk.onmessage = e => { busy = false; const P = e.data.pts; if (!P) { if (++misses > 45) mainThreadTracking(e.data.err ? 'worker error' : 'worker found no face'); return; } misses = 0; const L = []; for (let i = 0; i < P.length; i += 3) L.push({ x: P[i], y: P[i + 1], z: P[i + 2] }); gotFace(L, performance.now()); };
   } catch (e) { mainThreadTracking('no worker'); }
 }
+// ================= multiplayer (peer-to-peer, no server) =================
+const ROOM = (new URLSearchParams(location.search).get('room') || 'lobby').slice(0, 40);
+const players = new Map(); let room = null, sendSt = null, sendSay = null, sendFace = null, sendTex = null, sendHand = null, micStream = null, actx = null;
+function makeRemote(id) {
+  const geo = new T.BufferGeometry(), pa = new Float32Array(N * 3), ua = new Float32Array(N * 2);
+  geo.setAttribute('position', new T.BufferAttribute(pa, 3)); geo.setAttribute('uv', new T.BufferAttribute(ua, 2));
+  const hgeo = new T.BufferGeometry(); hgeo.setAttribute('position', geo.getAttribute('position'));
+  const tc = document.createElement('canvas'); tc.width = tc.height = 72; const tcxx = tc.getContext('2d'); tcxx.fillStyle = '#777'; tcxx.fillRect(0, 0, 72, 72);
+  const ttex = new T.CanvasTexture(tc); ttex.magFilter = ttex.minFilter = T.NearestFilter; ttex.colorSpace = T.SRGBColorSpace;
+  const g = new T.Group(); scene.add(g);
+  const face = new T.Mesh(geo, new T.MeshBasicMaterial({ map: ttex, side: T.FrontSide, fog: false })), back = new T.Mesh(geo, backMat), hid = new T.Mesh(hgeo, hiddenMat);
+  [face, back, hid].forEach(m => { m.frustumCulled = false; m.visible = false; g.add(m); });
+  const orb = new T.Sprite(orbMat), core = new T.Sprite(orbCoreMat); orb.scale.setScalar(1.2); core.scale.setScalar(.35); g.add(orb, core);
+  const halo = new T.Sprite(haloMat); halo.position.set(0, .05, -.3); halo.scale.setScalar(1.3); g.add(halo);
+  const light = new T.PointLight(0x46ff5a, 1.5, 6, 1.4); light.position.set(0, .05, -.5); g.add(light);
+  const ty = document.createElement('canvas'); ty.width = 512; ty.height = 128; const tyTex = new T.CanvasTexture(ty); tyTex.colorSpace = T.SRGBColorSpace;
+  const tySp = new T.Sprite(new T.SpriteMaterial({ map: tyTex, transparent: true, depthWrite: false, fog: false })); tySp.scale.set(2.4, .6, 1); g.add(tySp);
+  const said = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 512; c.height = 128; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const sp = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); sp.scale.set(2.4, .6, 1); sp.visible = false; g.add(sp); return { c, t, sp, t0: -1e9 }; });
+  const hg = [makeHandGeos(), makeHandGeos()], hm = hg.map(h => { const m = new T.Mesh(h.g, gloveMat); m.frustumCulled = false; m.visible = false; g.add(m); return m; });
+  const P = { id, g, geo, pa, ua, hgeo, face, back, hid, orb, core, halo, light, tc, tcxx, ttex, ty, tyTex, tySp, said, saidSlot: 0, hg, hm, st: { x: 4, z: 4, dir: 0, mode: 'orb', type: '' }, fx: 4, fz: 4, cx: 4, cz: 4, L: null, xf: null, faceAt: 0, hands: [], handAt: 0, lastType: null, audio: null };
+  P.cx = P.st.x; P.cz = P.st.z; g.scale.setScalar(.55); players.set(id, P); return P; }
+function dropRemote(id) { const P = players.get(id); if (!P) return; scene.remove(P.g); if (P.audio) { try { P.audio.el.remove(); P.audio.src.disconnect(); } catch (e) {} } players.delete(id); }
+const getP = id => players.get(id) || makeRemote(id);
+function packFace(L, b) { const out = new Uint8Array(16 + N * 3), f = new Float32Array(out.buffer, 0, 4); f[0] = b.x0; f[1] = b.y0; f[2] = b.w; f[3] = b.h;
+  for (let i = 0; i < N; i++) { const q = L[i], o = 16 + i * 3; out[o] = Math.max(0, Math.min(255, Math.round(q.x * 255))); out[o + 1] = Math.max(0, Math.min(255, Math.round(q.y * 255))); out[o + 2] = Math.max(0, Math.min(255, Math.round((q.z + .15) / .3 * 255))); } return out; }
+function unpackFace(buf) { const u = new Uint8Array(buf), f = new Float32Array(u.slice(0, 16).buffer), L = []; for (let i = 0; i < N; i++) { const o = 16 + i * 3; L.push({ x: u[o] / 255, y: u[o + 1] / 255, z: u[o + 2] / 255 * .3 - .15 }); } return { L, b: { x0: f[0], y0: f[1], w: f[2], h: f[3] } }; }
+function packHands(list) { const out = new Uint8Array(1 + list.length * 63); out[0] = list.length; list.forEach((H, k) => H.forEach((q, i) => { const o = 1 + k * 63 + i * 3; out[o] = Math.max(0, Math.min(255, Math.round(q.x * 255))); out[o + 1] = Math.max(0, Math.min(255, Math.round(q.y * 255))); out[o + 2] = Math.max(0, Math.min(255, Math.round((q.z + .3) / .6 * 255))); })); return out; }
+function unpackHands(buf) { const u = new Uint8Array(buf), n = u[0], out = []; for (let k = 0; k < n; k++) { const H = []; for (let i = 0; i < 21; i++) { const o = 1 + k * 63 + i * 3; H.push({ x: u[o] / 255, y: u[o + 1] / 255, z: u[o + 2] / 255 * .6 - .3 }); } out.push(H); } return out; }
+async function joinWorld() {
+  try { const { joinRoom } = await import(new URL('../vendor/trystero.mjs', location.href).href);
+    room = joinRoom({ appId: 'faceme-world-v1' }, ROOM);
+    const st = room.makeAction('st'), say = room.makeAction('say'), fc = room.makeAction('fc'), tx = room.makeAction('tx'), hd = room.makeAction('hd');
+    sendSt = d => st.send(d); sendSay = d => say.send(d); sendFace = d => fc.send(d); sendTex = d => tx.send(d); sendHand = d => hd.send(d);
+    st.onMessage((d, { peerId: userId }) => { const P = getP(userId); if (d.x !== P.st.x || d.z !== P.st.z) { P.fx = P.cx; P.fz = P.cz; P.mt = 0; } Object.assign(P.st, d); });
+    say.onMessage((d, { peerId: userId }) => { const P = getP(userId), sl = P.said[P.saidSlot]; drawText(sl.c.getContext('2d'), String(d).slice(0, 200), false, 1); sl.t.needsUpdate = true; sl.t0 = performance.now(); P.saidSlot = (P.saidSlot + 1) % 3; });
+    fc.onMessage((d, { peerId: userId }) => { const P = getP(userId), { L, b } = unpackFace(d); ensureTopo(L); if (!P.geo.index) { P.geo.setIndex(TOPO.full); P.hgeo.setIndex(TOPO.hid); }
+      P.xf = writeFace(P.pa, L, 4 / 3); for (let i = 0; i < N; i++) { P.ua[i * 2] = (L[i].x - b.x0) / b.w; P.ua[i * 2 + 1] = 1 - (L[i].y - b.y0) / b.h; }
+      P.geo.attributes.position.needsUpdate = true; P.geo.attributes.uv.needsUpdate = true; P.L = L; P.faceAt = performance.now(); });
+    tx.onMessage((d, { peerId: userId }) => { const P = getP(userId), url = URL.createObjectURL(new Blob([d], { type: 'image/jpeg' })), im = new Image(); im.onload = () => { P.tcxx.drawImage(im, 0, 0, 72, 72); P.ttex.needsUpdate = true; URL.revokeObjectURL(url); }; im.src = url; });
+    hd.onMessage((d, { peerId: userId }) => { const P = getP(userId); if (!P.xf) return; P.hands = unpackHands(d); P.hands.slice(0, 2).forEach((H, k) => buildHand(k, H, P.hg, P.xf, true)); P.handAt = performance.now(); });
+    room.onPeerJoin(({ peerId: id }) => { getP(id); netTick(performance.now(), true); if (micStream) room.addStream(micStream, { target: id }); });
+    room.onPeerLeave(({ peerId: id }) => dropRemote(id));
+    room.onPeerStream((stream, { peerId: id }) => attachVoice(getP(id), stream));
+    document.getElementById('note').textContent = 'room "' + ROOM + '" · share this page link (with ?room=' + ROOM + ') to bring a friend';
+  } catch (e) { console.error(e); document.getElementById('note').textContent = 'multiplayer failed to start: ' + e.message; }
+}
+let lastSt = 0, lastFace = 0, lastTx = 0, lastHand = 0, lastStKey = '';
+function netTick(now, force) { if (!room) return;
+  const d = { x: to.x, z: to.z, dir, mode, type: liveText.slice(-60) }, key = JSON.stringify(d);
+  if (force || (now - lastSt > 100 && key !== lastStKey) || now - lastSt > 1000) { sendSt(d); lastSt = now; lastStKey = key; }
+  if (mode !== 'orb' && lastL && mb && now - seenAt < 600 && now - lastFace > 120) { sendFace(packFace(lastL, mb)); lastFace = now; }
+  if (mode === 'face' && now - lastTx > 200) { lastTx = now; lo.toBlob(b => b && b.arrayBuffer().then(ab => sendTex(new Uint8Array(ab))), 'image/jpeg', .7); }
+  if (mode !== 'orb' && hands.length && now - handSeen < 300 && now - lastHand > 90) { sendHand(packHands(hands.slice(0, 2))); lastHand = now; } }
+// proximity voice: volume by distance, direction by panning (headphones recommended)
+function attachVoice(P, stream) { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  const el = new Audio(); el.srcObject = stream; el.muted = true; el.play().catch(() => {}); // keeps the stream flowing in Chrome
+  const src = actx.createMediaStreamSource(stream), gain = actx.createGain(), pan = actx.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'linear'; pan.refDistance = 1; pan.maxDistance = 100; pan.rolloffFactor = 0;
+  src.connect(gain).connect(pan).connect(actx.destination); gain.gain.value = 0; P.audio = { el, src, gain, pan }; }
+document.getElementById('micBtn').addEventListener('click', async () => { const b = document.getElementById('micBtn');
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
+  if (micStream) { micStream.getAudioTracks().forEach(t => t.enabled = !t.enabled); b.textContent = 'Mic: ' + (micStream.getAudioTracks()[0].enabled ? 'on' : 'off'); return; }
+  try { micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); if (room) room.addStream(micStream); b.textContent = 'Mic: on'; }
+  catch (e) { b.textContent = 'Mic: blocked'; } });
+function updatePlayers(now, dt) { let near = 0;
+  if (actx) { const L = actx.listener, fwd = [Math.sin(-cam.rotation.y) * -1, 0, -Math.cos(cam.rotation.y)]; if (L.positionX) { L.positionX.value = cam.position.x; L.positionY.value = cam.position.y; L.positionZ.value = cam.position.z; L.forwardX.value = -Math.sin(cam.rotation.y); L.forwardY.value = 0; L.forwardZ.value = -Math.cos(cam.rotation.y); L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; } }
+  players.forEach(P => { P.mt = Math.min(1, (P.mt ?? 1) + dt / .25); const k = P.mt * P.mt * (3 - 2 * P.mt); P.cx = P.fx + (P.st.x - P.fx) * k; P.cz = P.fz + (P.st.z - P.fz) * k;
+    const q = cellPos(P.cx, P.cz); P.g.position.set(q.x, 1.25 + Math.sin(now / 600) * .06, q.z);
+    const f = D[P.st.dir || 0]; P.g.lookAt(q.x + f[0], P.g.position.y, q.z + f[1]);
+    const hasFace = P.st.mode !== 'orb' && P.L && now - P.faceAt < 1500, hid = P.st.mode === 'hidden';
+    P.face.visible = hasFace && !hid; P.back.visible = hasFace && !hid; P.hid.visible = hasFace && hid; P.halo.visible = hasFace;
+    const showOrb = !hasFace, pulse = 1 + .12 * Math.sin(now / 300);
+    P.orb.visible = P.core.visible = showOrb; P.orb.scale.setScalar(1.2 * pulse); P.core.scale.setScalar(.35 * pulse * (1 + .25 * Math.random()));
+    P.light.intensity = hasFace ? 3 : 1.5 * pulse;
+    if (P.st.type !== P.lastType) { drawText(P.ty.getContext('2d'), P.st.type || '', !!P.st.type, 1); P.tyTex.needsUpdate = true; P.lastType = P.st.type; }
+    P.tySp.position.y = hasFace ? 1.15 : .85;
+    P.said.forEach(sl => { const age = (now - sl.t0) / 1000; sl.sp.visible = age < 4; if (sl.sp.visible) { sl.sp.material.opacity = 1 - age / 4; sl.sp.position.y = (hasFace ? 1.15 : .85) + .35 + age * .45; } });
+    const handsOn = hasFace && now - P.handAt < 400; P.hm.forEach((m, k) => m.visible = handsOn && k < P.hands.length);
+    const dist = P.g.position.distanceTo(cam.position); if (dist < C * 3) near++;
+    if (P.audio) { P.audio.gain.gain.value = Math.max(0, 1 - dist / (C * 4.5)) ** 1.5; const pn = P.audio.pan; if (pn.positionX) { pn.positionX.value = P.g.position.x; pn.positionY.value = P.g.position.y; pn.positionZ.value = P.g.position.z; } } });
+  return near; }
 // ---------- loop ----------
 function resize() { const w = innerWidth, h = innerHeight - 116 - 26; R.setSize(w, h, false); cvs.style.height = h + 'px'; cvs.style.top = '26px'; cam.aspect = w / h; cam.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
@@ -339,7 +424,7 @@ function frame(now) {
     const q = cellPos(m.fx + (m.x - m.fx) * k, m.fz + (m.z - m.fz) * k); m.g.position.set(q.x, 1.25 + Math.sin(now / 600 + i * 2) * .08, q.z);
     m.g.lookAt(cam.position.x, m.g.position.y, cam.position.z); if (!m.still) m.g.rotateY(Math.sin(now / 2600 + i * 2) > .4 ? Math.PI : 0); m.g.scale.setScalar(.55);
     const hasFace = !!lastL && now - seenAt < 1500 && mode !== 'orb';
-    m.g.userData.face.forEach(x => x.visible = hasFace); m.g.userData.faceMesh.material = mode === 'hidden' ? hiddenMat : maskMat; m.g.userData.face[1].visible = hasFace; m.g.userData.face[2].visible = hasFace && mode === 'face';
+    const hid = mode === 'hidden'; m.g.userData.face[0].visible = hasFace && !hid; m.g.userData.face[1].visible = hasFace && !hid; m.g.userData.face[2].visible = hasFace && mode === 'face'; m.g.userData.hiddenMesh.visible = hasFace && hid;
     const showOrb = mode === 'orb' || !hasFace, pulse = 1 + .12 * Math.sin(now / 300 + i) + (typingPulse > now ? .35 : 0);
     m.g.userData.orb.forEach((o, k) => { o.visible = showOrb; o.scale.setScalar((k ? .35 : 1.2) * pulse * (1 + (k ? .25 * Math.random() : 0))); });
     m.g.userData.type.position.y = hasFace ? 1.15 : .85;
@@ -349,6 +434,7 @@ function frame(now) {
     const L2 = m.g.userData.light; if (L2) { const target = hasFace ? 3.2 * fl : 1.6 * pulse; L2.intensity += (target - L2.intensity) * .3; }
     const hh = m.g.userData.halo; if (hh) { hh.visible = hasFace; hh.scale.setScalar(1.3 * (.92 + .08 * fl + mouthLevel * .2)); }
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
+  near += updatePlayers(now, dt); netTick(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = players.size + 1;
   document.getElementById('sNear').textContent = near;
   drawText(tcx, liveText, Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, 1); typeTex.needsUpdate = true;
   if (mode === 'orb') { fx.fillStyle = '#000'; fx.fillRect(0, 0, 48, 48); const g2 = fx.createRadialGradient(24, 24, 0, 24, 24, 18 * pulseHud(now)); g2.addColorStop(0, '#fff'); g2.addColorStop(.4, '#5cff7a'); g2.addColorStop(1, 'rgba(0,0,0,0)'); fx.fillStyle = g2; fx.fillRect(0, 0, 48, 48); }
@@ -360,7 +446,7 @@ function frame(now) {
 let typingPulse = 0; const sayIn = document.getElementById('say');
 const pulseHud = now => .8 + .2 * Math.sin(now / 300) + (typingPulse > now ? .3 : 0);
 sayIn.addEventListener('input', () => { liveText = sayIn.value; typingPulse = performance.now() + 150; });
-document.getElementById('sayF').addEventListener('submit', e => { e.preventDefault(); sendLine(sayIn.value); sayIn.value = ''; liveText = ''; typingPulse = performance.now() + 400; });
+document.getElementById('sayF').addEventListener('submit', e => { e.preventDefault(); sendLine(sayIn.value); if (sendSay && sayIn.value.trim()) sendSay(sayIn.value.slice(0, 200)); sayIn.value = ''; liveText = ''; typingPulse = performance.now() + 400; });
 sayIn.addEventListener('keydown', e => e.stopPropagation());
 let camOn = false;
 async function ensureCamera() { if (camOn) return true; try { vid.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false }); await vid.play(); camOn = true; startTracking(); startHands(); return true; }
@@ -371,7 +457,7 @@ document.getElementById('modeBtn').addEventListener('click', async () => { const
   if (next === 'face' && mode === 'hidden') revealT = performance.now();
   mode = next; document.getElementById('modeBtn').textContent = LABEL[mode]; });
 document.getElementById('go').addEventListener('click', async () => {
-  document.getElementById('msg').style.display = 'none'; requestAnimationFrame(frame); document.getElementById('note').textContent = 'you are an orb. type below, or press Orb ▸ to show more'; });
+  document.getElementById('msg').style.display = 'none'; requestAnimationFrame(frame); document.getElementById('note').textContent = 'joining…'; joinWorld(); });
 
 </script>
 </body>
