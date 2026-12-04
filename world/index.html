@@ -382,19 +382,20 @@ let myStyle = 'pixtoon', myExS = {}, myEx = { eyes: 'open', mouth: 'flat', open:
 const floors = []; for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (!isWall(x, z)) floors.push({ x, z });
 mirrors.forEach(mr => { const g = makeMask(); masks.push({ g, x: mr.x, z: mr.z, fx: mr.x, fz: mr.z, t: 1, still: true, style: mr.style }); });
 masks.slice(1).forEach(m => { m.g.remove(m.g.userData.light); m.g.userData.light = null; }); // one green light is plenty for phones
-// your own avatar, drawn by itself into the bottom screen (its own layer, so only it and the lights render there)
-const SELF_PX = 96, selfRT = new T.WebGLRenderTarget(SELF_PX, SELF_PX); selfRT.texture.colorSpace = T.SRGBColorSpace;
-const selfCam = new T.PerspectiveCamera(46, 1, .1, 10); selfCam.position.set(0, -100 + .04, 1.75); selfCam.lookAt(0, -100, 0); selfCam.layers.set(1); [amb, sun, sun2].forEach(l => l.layers.enable(1));
+// your own avatar, drawn by itself into the bottom screen. It renders into a corner of the main canvas that sits hidden
+// under the bottom panel, and gets copied straight across (no GPU read-back, which some phones can't do).
+const SELF_PX = 96;
+const selfCam = new T.PerspectiveCamera(46, 1, .1, 10); selfCam.position.set(0, -100 + .02, 1.5); selfCam.lookAt(0, -100, 0); selfCam.layers.set(1); [amb, sun, sun2].forEach(l => l.layers.enable(1));
 const selfMask = { g: makeMask(), x: -60, z: -60, fx: -60, fz: -60, t: 1, still: true, style: 'pixtoon', self: true }; selfMask.g.remove(selfMask.g.userData.light); selfMask.g.userData.light = null; masks.push(selfMask);
-const selfPx = new Uint8Array(SELF_PX * SELF_PX * 4), selfC = document.createElement('canvas'); selfC.width = selfC.height = SELF_PX; const selfX = selfC.getContext('2d'), selfIm = selfX.createImageData(SELF_PX, SELF_PX);
+const _vp = new T.Vector4(), _cc = new T.Color();
 function drawSelfHud(now) { const g = selfMask.g; g.position.set(0, -100 + Math.sin(now / 600) * .03, 0); g.rotation.set(0, 0, 0); g.userData.type.visible = false; g.userData.said.forEach(sp => sp.visible = false);
   g.traverse(o => o.layers.set(1));
-  const bg = scene.background, fog = scene.fog; scene.background = null; scene.fog = null; R.setRenderTarget(selfRT); R.setClearColor(0x000000, 0); R.clear(); R.render(scene, selfCam); R.setRenderTarget(null); scene.background = bg; scene.fog = fog;
-  R.readRenderTargetPixels(selfRT, 0, 0, SELF_PX, SELF_PX, selfPx); const row = SELF_PX * 4; for (let y = 0; y < SELF_PX; y++) selfIm.data.set(selfPx.subarray((SELF_PX - 1 - y) * row, (SELF_PX - y) * row), y * row); selfX.putImageData(selfIm, 0, 0);
-  // your camera, faded right back, then you on top
-  fx.globalAlpha = 1; fx.fillStyle = '#000'; fx.fillRect(0, 0, SELF_PX, SELF_PX);
-  if (camOn && vid.videoWidth) { fx.save(); fx.globalAlpha = .28; fx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)}) grayscale(.4)`; fx.translate(SELF_PX, 0); fx.scale(-1, 1); fx.drawImage(vid, 0, 0, vid.videoWidth, vid.videoHeight, 0, 0, SELF_PX, SELF_PX); fx.restore(); }
-  fx.drawImage(selfC, 0, 0); }
+  const bg = scene.background, fog = scene.fog, ca = R.getClearAlpha(); R.getClearColor(_cc); R.getViewport(_vp);
+  scene.background = null; scene.fog = null; R.setViewport(0, 0, SELF_PX, SELF_PX); R.setScissor(0, 0, SELF_PX, SELF_PX); R.setScissorTest(true); R.setClearColor(0x000000, 1); R.clear();
+  R.render(scene, selfCam); R.setScissorTest(false); R.setViewport(_vp); R.setClearColor(_cc, ca); scene.background = bg; scene.fog = fog;
+  const k = R.getPixelRatio(), sz = SELF_PX * k; fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over'; fx.drawImage(R.domElement, 0, R.domElement.height - sz, sz, sz, 0, 0, SELF_PX, SELF_PX);
+  // your camera, faded in behind (screen-blended so it only shows where you aren't)
+  if (camOn && vid.videoWidth) { fx.save(); fx.globalCompositeOperation = 'screen'; fx.globalAlpha = .3; fx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)}) grayscale(.4)`; fx.translate(SELF_PX, 0); fx.scale(-1, 1); fx.drawImage(vid, 0, 0, vid.videoWidth, vid.videoHeight, 0, 0, SELF_PX, SELF_PX); fx.restore(); } }
 function wander(m, now) { if (m.still || m.t < 1 || now < m.next) return; const opts = D.map(([dx, dz]) => ({ x: m.x + dx, z: m.z + dz })).filter(c => !isWall(c.x, c.z) && !(c.x === to.x && c.z === to.z));
   if (!opts.length) return; const c = opts[Math.random() * opts.length | 0]; m.fx = m.x; m.fz = m.z; m.x = c.x; m.z = c.z; m.t = 0; m.next = now + 900 + Math.random() * 1800; }
 
