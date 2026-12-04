@@ -110,14 +110,21 @@ let lm = null, tri = null;
 const N = 478, maskGeo = new T.BufferGeometry();
 const pos = new Float32Array(N * 3), uv = new Float32Array(N * 2);
 maskGeo.setAttribute('position', new T.BufferAttribute(pos, 3)); maskGeo.setAttribute('uv', new T.BufferAttribute(uv, 2));
-const maskMat = new T.MeshBasicMaterial({ map: tex, side: T.DoubleSide, fog: false });
-const wireMat = new T.MeshBasicMaterial({ color: LINE, wireframe: true, transparent: true, opacity: .06, fog: false });
+const maskMat = new T.MeshBasicMaterial({ map: tex, side: T.FrontSide, fog: false });
+// the back: carved wood with a green glow coming through the grain
+const woodTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  const gr = x.createRadialGradient(128, 118, 10, 128, 128, 150); gr.addColorStop(0, '#d9ffb0'); gr.addColorStop(.25, '#5cff6a'); gr.addColorStop(.6, '#1f8a2e'); gr.addColorStop(1, '#0b3a14'); x.fillStyle = gr; x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 46; i++) { x.strokeStyle = `rgba(20,50,10,${.25 + (i % 3) * .12})`; x.lineWidth = 1 + (i % 4); x.beginPath(); for (let y = 0; y <= 256; y += 8) { const X = i * 6 + Math.sin(y * .04 + i) * 6 + Math.sin(y * .011 + i * .7) * 10; y ? x.lineTo(X, y) : x.moveTo(X, y); } x.stroke(); }
+  x.fillStyle = 'rgba(230,255,200,.5)'; for (let i = 0; i < 6; i++) { x.beginPath(); x.ellipse(60 + i * 28, 90 + (i % 2) * 70, 3, 12, 0, 0, 7); x.fill(); }
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; })();
+const backMat = new T.MeshBasicMaterial({ map: woodTex, side: T.BackSide, fog: false });
+const wireMat = new T.MeshBasicMaterial({ color: 0x9dff9a, wireframe: true, transparent: true, opacity: .05, fog: false, side: T.FrontSide });
 const haloTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, 'rgba(255,250,235,1)'); gr.addColorStop(.18, 'rgba(255,190,150,.9)'); gr.addColorStop(.45, 'rgba(255,60,40,.45)'); gr.addColorStop(1, 'rgba(255,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; })();
+  gr.addColorStop(0, 'rgba(220,255,200,.9)'); gr.addColorStop(.25, 'rgba(90,255,110,.55)'); gr.addColorStop(.6, 'rgba(20,200,60,.18)'); gr.addColorStop(1, 'rgba(0,120,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; })();
 const haloMat = new T.SpriteMaterial({ map: haloTex, blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
-function makeMask() { const g = new T.Group(); const m = new T.Mesh(maskGeo, maskMat); const w = new T.Mesh(maskGeo, wireMat); g.add(m, w); g.visible = false; scene.add(g);
-  const h = new T.Sprite(haloMat); h.position.set(0, .05, -.45); h.scale.setScalar(2.4); h.renderOrder = -1; g.add(h); g.userData.halo = h;
-  const l = new T.PointLight(0xff5a3a, 0, 6, 1.4); l.position.set(0, .05, -.5); g.add(l); g.userData.light = l; return g; }
+function makeMask() { const g = new T.Group(); const m = new T.Mesh(maskGeo, maskMat), bk = new T.Mesh(maskGeo, backMat), w = new T.Mesh(maskGeo, wireMat); g.add(m, bk, w); g.visible = false; scene.add(g);
+  const h = new T.Sprite(haloMat); h.position.set(0, .05, -.3); h.scale.setScalar(1.4); h.renderOrder = -1; g.add(h); g.userData.halo = h;
+  const l = new T.PointLight(0x46ff5a, 0, 6, 1.4); l.position.set(0, .05, -.5); g.add(l); g.userData.light = l; return g; }
 
 function delaunay(pts) { // Bowyer-Watson, fine for ~478 points once
   const big = [[-10, -10], [10, -10], [0, 10]], P = pts.concat(big), n = pts.length;
@@ -136,6 +143,7 @@ function updateMask(L) {
   if (!tri) { const pts = L.map(p => [p.x, p.y]); const t = delaunay(pts);
     // drop long skinny triangles that bridge across the face edge
     const ok = t.filter(([a, b, c]) => { const d = (i, j) => Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]); return Math.max(d(a, b), d(b, c), d(c, a)) < .09; });
+    ok.forEach(t => { const [a, b, c] = t, cr = (-(pts[b][0]) + pts[a][0]) * (-(pts[c][1]) + pts[a][1]) - (-(pts[b][1]) + pts[a][1]) * (-(pts[c][0]) + pts[a][0]); if (cr < 0) { t[1] = c; t[2] = b; } });
     tri = new Uint16Array(ok.flat()); maskGeo.setIndex(new T.BufferAttribute(tri, 1)); }
   const aw = lo.width / lo.height; let cx = 0, cy = 0; L.forEach(p => { cx += p.x; cy += p.y; }); cx /= N; cy /= N;
   const fw = Math.hypot(L[454].x - L[234].x, (L[454].y - L[234].y) / aw) || .3, s = .95 / fw;
@@ -189,10 +197,10 @@ function frame(now) {
   let near = 0;
   masks.forEach((m, i) => { wander(m, now); m.t = Math.min(1, m.t + dt / .5); const k = m.t * m.t * (3 - 2 * m.t);
     const q = cellPos(m.fx + (m.x - m.fx) * k, m.fz + (m.z - m.fz) * k); m.g.position.set(q.x, 1.25 + Math.sin(now / 600 + i * 2) * .08, q.z);
-    m.g.lookAt(cam.position.x, m.g.position.y, cam.position.z); m.g.scale.setScalar(.55);
+    m.g.lookAt(cam.position.x, m.g.position.y, cam.position.z); if (!m.still) m.g.rotateY(Math.sin(now / 2600 + i * 2) > .4 ? Math.PI : 0); m.g.scale.setScalar(.55);
     const fl = .9 + .1 * Math.sin(now / 110 + i * 3) + mouthLevel * .5;
     const L2 = m.g.userData.light; if (L2) { const target = m.g.visible ? 3.2 * fl : 0; L2.intensity += (target - L2.intensity) * .3; }
-    const hh = m.g.userData.halo; if (hh) hh.scale.setScalar(2.2 * (.92 + .08 * fl + mouthLevel * .25));
+    const hh = m.g.userData.halo; if (hh) hh.scale.setScalar(1.3 * (.92 + .08 * fl + mouthLevel * .2));
     if (m.g.position.distanceTo(cam.position) < C * 2.2) near++; });
   document.getElementById('sNear').textContent = near;
   R.render(scene, cam);
