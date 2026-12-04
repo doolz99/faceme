@@ -16,6 +16,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
 #mapBox{position:fixed;top:58px;right:6px;width:116px;height:116px;padding:3px;z-index:3;cursor:pointer;box-sizing:border-box}
 #mapBox.big{top:50%;left:50%;right:auto;width:min(92vw,calc(100vh - 220px));height:min(92vw,calc(100vh - 220px));transform:translate(-50%,-50%)}
 #map{width:100%;height:100%;display:block;image-rendering:pixelated;background:#1d1f22}
+#ver{position:absolute;left:6px;bottom:3px;font:10px Tahoma,'MS Sans Serif',sans-serif;color:#303030;white-space:nowrap;pointer-events:none}
 #hud{position:fixed;left:0;right:0;bottom:0;height:116px;display:flex;align-items:center;justify-content:center;gap:14px;box-sizing:border-box}
 #hud .stat{width:84px;display:flex;flex-direction:column;align-items:center;gap:4px}
 #hud .lcd{width:78px;height:44px;background:#000;display:flex;align-items:center;justify-content:center;font-family:VT323,monospace;font-size:40px;color:#ff2020;text-shadow:0 0 6px #ff2020}
@@ -49,7 +50,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Tahom
   <button class="out" id="bR" aria-label="Turn right">▶</button>
 </div>
 <form id="sayF" class="out" style="position:fixed;left:8px;bottom:124px;display:flex;gap:4px;padding:4px;width:min(calc(100vw - 194px),340px);box-sizing:border-box"><label for="say" style="position:absolute;left:-9999px">Type</label><input id="say" class="in" autocomplete="off" maxlength="200" placeholder="type… (Enter to send)" style="flex:1;min-width:0;height:24px;font:inherit;padding:0 6px;background:#fff;color:#000;outline:none"><button class="out" style="font:inherit;color:#000;padding:0 10px">Say</button></form>
-<div id="hud" class="out">
+<div id="hud" class="out"><span id="ver"></span>
   <div class="stat"><div class="lcd in" id="sRoom">1</div>HERE</div>
   <div id="faceBox" class="in" role="img" aria-label="You, as others see you"><video id="faceVid" muted playsinline autoplay aria-hidden="true"></video><canvas id="face" width="96" height="96"></canvas></div>
   <div class="stat"><div class="lcd in" id="sNear">0</div>NEAR</div>
@@ -366,10 +367,14 @@ function buildHand(k, L, geos = handGeos, xf = faceXf, glovesOnly = false) {
 async function startHands() { try { const v = await import(new URL(VENDOR + 'vision_bundle.mjs', location.href).href); const fs = await v.FilesetResolver.forVisionTasks(new URL(VENDOR + 'wasm', location.href).href);
   const o = d => ({ baseOptions: { modelAssetPath: HAND_URL, delegate: d }, runningMode: 'VIDEO', numHands: 2 });
   handLm = await v.HandLandmarker.createFromOptions(fs, o('GPU')).catch(() => v.HandLandmarker.createFromOptions(fs, o('CPU'))); } catch (e) { console.warn('hands unavailable', e); } }
+let handsInWorker = false, handBusy = false;
+function gotHands(list) { handBusy = false; hands = list.map(a => { const L = []; for (let i = 0; i < a.length; i += 3) L.push({ x: a[i], y: a[i + 1], z: a[i + 2] }); return L; });
+  if (hands.length) { handSeen = performance.now(); hands.slice(0, 2).forEach((L, k) => buildHand(k, L)); } }
 function trackHands(now, vw, vh, sw, sh) {
-  hcx.save(); hcx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)})`; hcx.translate(hcv.width, 0); hcx.scale(-1, 1); hcx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, hcv.width, hcv.height); hcx.restore();
-  const active = now - handSeen < 600, gapMs = inRange ? 40 : active ? 66 : 300;
-  if (handLm && faceXf && now - handTs > gapMs) { handTs = now; try { const r = handLm.detectForVideo(hcv, now); hands = (r && r.landmarks) || []; if (hands.length) { handSeen = now; hands.slice(0, 2).forEach((L, k) => buildHand(k, L)); } } catch (e) {} }
+  const active = now - handSeen < 600, gapMs = inRange ? 40 : active ? 66 : 300, due = faceXf && now - handTs > gapMs && (handsInWorker ? !handBusy || now - handTs > 1500 : !!handLm);
+  if (due) { handTs = now; hcx.save(); hcx.filter = `brightness(${Math.min(2.5, gain).toFixed(2)})`; hcx.translate(hcv.width, 0); hcx.scale(-1, 1); hcx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, hcv.width, hcv.height); hcx.restore();
+    if (handsInWorker && trk) { handBusy = true; createImageBitmap(hcv).then(bm => trk.postMessage({ type: 'hframe', bitmap: bm, ts: now }, [bm])).catch(() => { handBusy = false; }); }
+    else try { const r = handLm.detectForVideo(hcv, now); hands = (r && r.landmarks) || []; if (hands.length) { handSeen = now; hands.slice(0, 2).forEach((L, k) => buildHand(k, L)); } } catch (e) {} }
   if (hands.length && now - handSeen < 400) featherHands(hands.slice(0, 2));
   const show = now - handSeen < 400;
   const style = mode === 'hidden' ? 'glove' : handStyle;
@@ -404,7 +409,7 @@ const mv = document.createElement('canvas'); mv.width = 16; mv.height = 12; cons
 function moved() { mvx.drawImage(det, 0, 0, 16, 12); const d = mvx.getImageData(0, 0, 16, 12).data; let diff = 0; if (mvPrev) for (let i = 0; i < d.length; i += 4) diff += Math.abs(d[i + 1] - mvPrev[i + 1]); mvPrev = d; return !mvPrev || diff > 16 * 12 * 3; }
 const note = t => { document.getElementById('note').textContent = t; };
 let misses = 0;
-async function mainThreadTracking(why) { if (trk) { trk.terminate(); trk = null; } busy = false;
+async function mainThreadTracking(why) { if (trk) { trk.terminate(); trk = null; } busy = false; handsInWorker = false; handBusy = false; if (!handLm) startHands();
   try { const v = await import(new URL(VENDOR + 'vision_bundle.mjs', location.href).href); const fs = await v.FilesetResolver.forVisionTasks(new URL(VENDOR + 'wasm', location.href).href);
     const o = d => ({ baseOptions: { modelAssetPath: LM_URL, delegate: d }, runningMode: 'VIDEO', numFaces: 1 });
     lm = await v.FaceLandmarker.createFromOptions(fs, o('GPU')).catch(() => v.FaceLandmarker.createFromOptions(fs, o('CPU'))); note('face tracking: on (main thread' + (why ? ', ' + why : '') + ')'); }
@@ -415,7 +420,7 @@ async function startTracking() {
     const ok = await new Promise(res => { trk.onmessage = e => { if (e.data.type === 'ready') res(true); else if (e.data.type === 'error') res(false); }; trk.onerror = () => res(false); trk.postMessage({ type: 'init' }); setTimeout(() => res(false), 12000); });
     if (!ok) throw new Error('worker init failed');
     note('face tracking: on (background)');
-    trk.onmessage = e => { busy = false; const P = e.data.pts; if (!P) { if (e.data.err && ++misses > 45) mainThreadTracking('worker error'); return; } misses = 0; const L = []; for (let i = 0; i < P.length; i += 3) L.push({ x: P[i], y: P[i + 1], z: P[i + 2] }); gotFace(L, performance.now()); };
+    trk.onmessage = e => { if (e.data.type === 'hands') return gotHands(e.data.hands); if (e.data.type === 'hready') { handsInWorker = true; return; } if (e.data.type === 'herr') { startHands(); return; } busy = false; const P = e.data.pts; if (!P) { if (e.data.err && ++misses > 45) mainThreadTracking('worker error'); return; } misses = 0; const L = []; for (let i = 0; i < P.length; i += 3) L.push({ x: P[i], y: P[i + 1], z: P[i + 2] }); gotFace(L, performance.now()); };
   } catch (e) { mainThreadTracking('no worker'); }
 }
 // ================= multiplayer (peer-to-peer, no server) =================
@@ -686,9 +691,14 @@ function headTick(now) { if (!headWalk || !lastL || now - seenAt > 300) return; 
   if (now < headNext || tw < 1) return; const r = p.roll - headBase.roll, pt = p.pitch - headBase.pitch;
   if (r > .26) { move('R'); headNext = now + 650; } else if (r < -.26) { move('L'); headNext = now + 650; }
   else if (pt > .07) { move('F'); headNext = now + 260; } else if (pt < -.07) { move('B'); headNext = now + 400; } }
+let lastTypeKey = '', perfN = 0, perfT = 0, hitches = [], perfFps = 0;
 let hb = null, ft = 1 / 60, fc = 0, seenAt = 0, last = performance.now(), lmTs = 0, gain = 1.6, expN = 0, lastL = null, glowLevel = 0, mouthLevel = 0, lightK = 0; const hud = document.getElementById('hud');
+const BUILD = 105; // bumped on every push, so you can tell a stale page from a slow fix
+const verEl = document.getElementById('ver');
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const rawDt = now - last; perfN++; if (rawDt > 60) hitches.push(now); if (now - perfT > 1000) { perfFps = Math.round(perfN * 1000 / (now - perfT)); perfN = 0; perfT = now; hitches = hitches.filter(t => now - t < 10000);
+    verEl.textContent = 'v' + BUILD + ' · ' + perfFps + ' fps · ' + hitches.length + ' stutters/10s · face ' + (trk ? 'bg' : lm ? 'main' : 'off') + ' · hands ' + (handsInWorker ? 'bg' : handLm ? 'main' : 'off'); }
+  const dt = Math.min(.05, rawDt / 1000); last = now;
   // camera feed -> crunchy texture + HUD face
   if (vid.readyState >= 2 && mode !== 'orb') {
     const vw = vid.videoWidth, vh = vid.videoHeight, sw = vw, sh = vh;
@@ -750,7 +760,7 @@ function frame(now) {
   updateRange(now, dt); updateClub(now, dt); headTick(now);
   near += updatePlayers(now, dt); netTick(now); if ((fc & 1) === 0) drawMap(now); if ((fc & 15) === 0) document.getElementById('sRoom').textContent = players.size + 1;
   document.getElementById('sNear').textContent = near;
-  drawText(tcx, liveText, Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, 1); typeTex.needsUpdate = true;
+  { const cur = Math.floor(now / 500) % 2 === 0 && document.activeElement === sayIn, key = liveText + (cur ? '|1' : '|0'); if (key !== lastTypeKey) { lastTypeKey = key; drawText(tcx, liveText, cur, 1); typeTex.needsUpdate = true; } }
   R.render(scene, cam); if ((fc & 1) === 0) drawSelfHud(now);
   ft = ft * .95 + dt * .05; if (++fc % 90 === 0) { const npr = ft > 1 / 40 ? Math.max(.5, pr - .15) : ft < 1 / 57 ? Math.min(Math.min(1.5, devicePixelRatio), pr + .1) : pr; if (Math.abs(npr - pr) > .01) { pr = npr; R.setPixelRatio(pr); resize(); } }
   requestAnimationFrame(frame);
@@ -762,7 +772,7 @@ sayIn.addEventListener('input', () => { liveText = sayIn.value; typingPulse = pe
 document.getElementById('sayF').addEventListener('submit', e => { e.preventDefault(); sendLine(sayIn.value); if (sendSay && sayIn.value.trim()) sendSay(sayIn.value.slice(0, 200)); sayIn.value = ''; liveText = ''; typingPulse = performance.now() + 400; });
 sayIn.addEventListener('keydown', e => e.stopPropagation());
 let camOn = false;
-async function ensureCamera() { if (camOn) return true; try { vid.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false }); await vid.play(); camOn = true; startTracking(); startHands(); return true; }
+async function ensureCamera() { if (camOn) return true; try { vid.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false }); await vid.play(); camOn = true; startTracking(); return true; }
   catch (e) { document.getElementById('note').textContent = 'camera unavailable (' + e.name + '): staying an orb'; return false; } }
 const modeBtns = [...document.querySelectorAll('.modeB')], markMode = () => modeBtns.forEach(b => b.classList.toggle('on', b.dataset.m === mode)); markMode();
 modeBtns.forEach(b => b.addEventListener('click', async () => { const next = b.dataset.m; if (next === mode) return;
