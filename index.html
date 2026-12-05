@@ -201,6 +201,7 @@ button:disabled{cursor:default;opacity:.55}
         <div class="bar"><div class="fill" id="fill"></div></div>
         <div class="stats"><b id="tLeft">0:00</b><span><b id="mbUsed">0.00</b> / 20 MB</span></div>
       </div>
+      <div id="fmVer" style="text-align:center;font-size:11px;color:#8a9aa8;margin-top:-6px">build 0</div>
     </div>
 
     <div class="result" id="result" hidden style="display:flex;flex-direction:column;gap:14px">
@@ -2632,6 +2633,7 @@ addEventListener('pageshow', e => { if (e.persisted) document.getElementById('do
     if (vis) listen(); else leaveT = setTimeout(() => { if (room) { room.leave(); room = null; heard.clear(); } }, 30000); }, { rootMargin: '400px' }).observe(document.getElementById('doorway'));
   setInterval(show, 2000); })();
 </script>
-<script src="pins.js"></script>
+<script src="pins.js?b=116"></script>
+<script>const FM_BUILD = 116; document.getElementById('fmVer').textContent = 'build ' + FM_BUILD + (window.FMP ? '' : ' · map failed to load');</script>
 </body>
 </html>
