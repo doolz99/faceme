@@ -353,6 +353,12 @@ css.textContent = `
 .ztsh{display:block;border-radius:8px;overflow:hidden;background:#313338;box-shadow:0 2px 6px rgba(0,0,0,.2)}.ztsh img{display:block;width:100%}.ztsh i{display:block;padding:14px;color:#8fa6c4;font-size:12px}
 .ztf{position:absolute;right:-4px;bottom:-6px;width:40px;height:40px;border-radius:5px;border:2px solid #fff;image-rendering:pixelated;background:#222}
 .zpf{flex:none;width:28px;height:28px;border-radius:14px;background:#c9dcec center/cover;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:13px}
+.zpeople{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:14px 10px;align-content:start;padding:8px 2px}
+.zpn{display:flex;flex-direction:column;align-items:center;gap:4px;padding:0;border:0;background:none;cursor:pointer;font:inherit;color:#2b3a48}
+.zpn b{font-size:12px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zpfw{position:relative}.zpf.big{width:54px;height:54px;border-radius:27px;font-size:20px;border:3px solid #fff;box-shadow:0 3px 8px rgba(0,30,60,.2)}
+.zcnt{position:absolute;right:-4px;top:-4px;min-width:20px;height:20px;border-radius:10px;background:#e8590c;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px;box-sizing:border-box}
+.zcyc{position:relative;display:block;width:100%;aspect-ratio:16/10;border-radius:7px;overflow:hidden;background:#313338;box-shadow:0 3px 8px rgba(0,0,0,.2)}.zcyc img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:left top;transition:opacity .6s}
 .prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e1ecf5}
 .prow .pf{flex:none;width:36px;height:36px;border-radius:6px;background:#c9dcec center/cover;border:2px solid #d3e3f0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700}
 .prow .pn{flex:1;display:flex;flex-direction:column;gap:2px;font-size:14px;font-weight:700}.prow .pn small{font-size:11px;font-weight:400;color:#5a6b7b}
@@ -579,14 +585,15 @@ function mountSection() {
     <div class="lvrow"><span class="lvb"><small>LEVEL</small><span id="tLv">1</span></span><div style="flex:1"><div class="lvbar"><i id="tBar"></i></div><div class="lvtx" id="tXp"></div></div></div>
     <div id="tEmpty" class="tleg" hidden>Nobody's pinned a faceme yet. Add the post you're replying to (screenshot + link) before you record, then pin it after. Each server or X account becomes a territory here, for everyone to see.</div>
     <div id="tWrap" style="position:relative"><canvas id="tMap" aria-label="Map of the places you've faced, tap a pin to replay it"></canvas></div>
-    <div class="tleg" id="tLeg">everyone's facemes, by server · <b style="color:#2a7fc9">blue frame</b> = yours · coloured lines = the same person in different places · dashed border = unverified</div>
+    <div class="tleg" id="tLeg">tap a server to zoom in, then a person, then a post · <b style="color:#2a7fc9">blue ring</b> = you've faced there · dashed border = unverified</div>
     <div id="tPeople"></div>
     <details><summary style="font-size:13px;font-weight:700;color:#2a6aa6;cursor:pointer">Unlocks</summary><div class="ulist" id="tUl" style="margin-top:8px"></div></details>
   </div>`;
   main.after(sec);
-  $id('tMap').addEventListener('click', e => { if (!layout) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const lk = (layout.links || []).find(q => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); if (lk) { window.open(lk.url, '_blank', 'noopener'); return; } const pp = (layout.people || []).find(q => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); if (pp) openPerson(pp, pp); });
+  $id('tMap').addEventListener('click', e => { if (!layout) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const lk = (layout.links || []).find(q => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); if (lk) { window.open(lk.url, '_blank', 'noopener'); return; } const tt = (layout.terrs || []).find(q => inPolyG(q.pts, x, y)); if (tt) openTerr(tt.id, tt.bb); });
   addEventListener('resize', () => { clearTimeout(mountSection.rt); mountSection.rt = setTimeout(renderMap, 150); });
 }
+const inPolyG = (pts, px, py) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) c = !c; } return c; };
 const imgCache = new Map();
 const getImg = src => { if (!src) return null; let im = imgCache.get(src); if (!im) { im = new Image(); im.onload = () => renderMap(); im.src = src; imgCache.set(src, im); } return im.complete && im.naturalWidth ? im : null; };
 function squarify(items, x, y, w, h) {   // items: [{v}], returns rects
@@ -610,7 +617,7 @@ function renderMap() {
   const cvs = $id('tMap'), byT = new Map(), mine = new Set(PINS.map(p => p.id)), ALL = PINS.map(p => ({ ...p, mine: true })).concat([...GP.values()].filter(p => !mine.has(p.id)));
   ALL.forEach(p => { const k = p.terr || 'n:?'; if (!byT.has(k)) byT.set(k, []); byT.get(k).push(p); });
   const people = new Set(ALL.map(p => p.pk || 'me')).size;
-  $id('tCount').textContent = ALL.length ? ALL.length + ' facemes · ' + byT.size + ' place' + (byT.size > 1 ? 's' : '') + (people > 1 ? ' · ' + people + ' people' : '') : '';
+  $id('tCount').textContent = ALL.length ? ALL.length + ' facemes · ' + byT.size + ' place' + (byT.size > 1 ? 's' : '')  : '';
   $id('tEmpty').hidden = !!ALL.length; cvs.hidden = !ALL.length; $id('tLeg').hidden = !ALL.length;
   renderPeople();
   if (!ALL.length) { layout = null; return; }
@@ -634,7 +641,7 @@ function renderMap() {
     return { cx, cy, pts: wob.map(([px, py]) => { const dx = px - cx, dy = py - cy, d = Math.hypot(dx, dy) || 1; return [px - dx / d * 4, py - dy / d * 4]; }) };
   });
   const inPoly = (pts, px, py) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) c = !c; } return c; };
-  layout = { pins: [], links: [], people: [] };
+  layout = { pins: [], links: [], people: [], terrs: [] };
   seeds.forEach((sd, i) => {
     const pg = polys[i]; if (pg.pts.length < 3) return;
     const t = terrOf(sd.id) || { name: 'somewhere', verified: false }, hue = hueOf(sd.id);
@@ -645,7 +652,7 @@ function renderMap() {
     let top = pg.cy; for (let yy = 0; yy < H; yy += 2) if (inPoly(pg.pts, pg.cx, yy)) { top = yy; break; }
     const ly = Math.min(pg.cy, top + 18);
     x.font = 'bold 12px "Trebuchet MS", sans-serif'; const label = fit(x, (t.name || '') + (t.verified ? ' ✓' : ''), 150), lw = x.measureText(label).width, lx = pg.cx - (lw + 22) / 2;
-    const ic = getImg(t.icon); x.save(); x.beginPath(); x.arc(lx + 8, ly, 8, 0, 7); x.clip(); if (ic) x.drawImage(ic, lx, ly - 8, 16, 16); else { x.fillStyle = `hsl(${hue},45%,52%)`; x.fillRect(lx, ly - 8, 16, 16); } x.restore();
+    // (the big icon below stands for the server; the top line is just its name)
     x.fillStyle = '#2b3a48'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(label, lx + 20, ly);
     if (t.invite) {   // tappable "join" pill next to the name
       const jx = lx + 26 + lw, jw = 40, jh = 20; x.beginPath(); x.roundRect ? x.roundRect(jx, ly - jh / 2, jw, jh, 10) : x.rect(jx, ly - jh / 2, jw, jh); x.fillStyle = '#5865f2'; x.fill();
@@ -653,32 +660,16 @@ function renderMap() {
       layout.links.push({ x: jx - 6, y: ly - jh / 2 - 6, w: jw + 12, h: jh + 12, url: 'https://discord.gg/' + t.invite });
     }
     x.textBaseline = 'alphabetic';
-    // each person replied to is a pfp on the territory (count badge); tap it to zoom into their screenshots
-    const groups = new Map();
-    sd.ps.forEach(p => { const k = p.who || 'anon'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); });
-    const G = [...groups.entries()].sort((a, b) => b[1].length - a[1].length), placed = [], RR = 17;
-    G.forEach(([wk, ps], gi) => {
-      ps.sort((a, b) => a.t - b.t);
-      let px = pg.cx, py = pg.cy, ok = false;
-      for (let r = 0, a = gi * 2.4; r < 200 && !ok; r += 3, a += 0.6) {
-        px = pg.cx + Math.cos(a) * r; py = pg.cy + 10 + Math.sin(a) * r * 0.75;
-        ok = [[px - RR - 3, py], [px + RR + 3, py], [px, py - RR - 3], [px, py + RR + 16]].every(([qx, qy]) => inPoly(pg.pts, qx, qy))
-          && placed.every(q => Math.hypot(q[0] - px, q[1] - py) > RR * 2 + 22) && Math.abs(py - ly) > RR + 12;
-      }
-      if (!ok) { px = pg.cx + (gi - (G.length - 1) / 2) * 40; py = ly + 34; }
-      placed.push([px, py]);
-      const pr = PEOPLE[wk] || {}, nm = pr.name || ps.map(q => q.wname).find(Boolean) || (wk === 'anon' ? 'someone' : 'someone'), pf = pr.pfp || ps.map(q => q.wpfp || q.pfp).find(Boolean) || '';
-      const mineHere = ps.some(q => q.mine), selHere = ps.some(q => q.id === sel);
-      x.fillStyle = 'rgba(0,30,60,.18)'; x.beginPath(); x.ellipse(px, py + RR + 2, RR * 0.8, 3, 0, 0, 7); x.fill();
-      const im = getImg(pf); x.save(); x.beginPath(); x.arc(px, py, RR, 0, 7); x.clip();
-      if (im) x.drawImage(im, px - RR, py - RR, RR * 2, RR * 2); else { x.fillStyle = wk === 'anon' ? '#b9c6d3' : `hsl(${hueOf(wk)},45%,55%)`; x.fillRect(px - RR, py - RR, RR * 2, RR * 2); x.fillStyle = '#fff'; x.font = 'bold 14px "Trebuchet MS", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(wk === 'anon' ? '?' : (nm || '?').replace(/^@/, '')[0].toUpperCase(), px, py + 1); }
-      x.restore(); x.lineWidth = 3; x.strokeStyle = selHere ? '#f5a623' : mineHere ? '#2a7fc9' : '#fff'; x.beginPath(); x.arc(px, py, RR, 0, 7); x.stroke();
-      // count badge
-      x.fillStyle = '#e8590c'; x.beginPath(); x.arc(px + RR - 2, py - RR + 2, 8, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = 'bold 10px "Trebuchet MS", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(ps.length), px + RR - 2, py - RR + 2.5);
-      x.textBaseline = 'alphabetic'; x.font = '10px "Trebuchet MS", sans-serif'; x.lineJoin = 'round'; x.lineWidth = 3; x.strokeStyle = 'rgba(255,255,255,.85)'; const nl = fit(x, nm, 80); x.strokeText(nl, px, py + RR + 13); x.fillStyle = '#2b3a48'; x.fillText(nl, px, py + RR + 13);
-      layout.people.push({ x: px - RR - 4, y: py - RR - 4, w: RR * 2 + 8, h: RR * 2 + 20, terr: sd.id, who: wk, name: nm, pfp: pf, ps });
-      ps.forEach(p => layout.pins.push({ x: px - RR, y: py - RR, w: RR * 2, h: RR * 2, pin: p, virt: true }));
-    });
+    // furthest out: just the server's icon, big, with how many facemes and people
+    const groupsT = peopleIn(sd.ps), np = groupsT.length;
+    const ic2 = getImg(t.icon), cy2 = Math.max(ly + 46, Math.min(pg.cy + 6, ly + 70)), R2 = 26;
+    x.fillStyle = 'rgba(0,30,60,.15)'; x.beginPath(); x.ellipse(pg.cx, cy2 + R2 + 3, R2 * 0.8, 4, 0, 0, 7); x.fill();
+    x.save(); x.beginPath(); x.arc(pg.cx, cy2, R2, 0, 7); x.clip();
+    if (ic2) x.drawImage(ic2, pg.cx - R2, cy2 - R2, R2 * 2, R2 * 2); else { x.fillStyle = `hsl(${hue},45%,52%)`; x.fillRect(pg.cx - R2, cy2 - R2, R2 * 2, R2 * 2); x.fillStyle = '#fff'; x.font = 'bold 22px "Trebuchet MS", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t.site === 'x' ? 'X' : (t.name || '?').replace(/^@/, '')[0].toUpperCase(), pg.cx, cy2 + 1); }
+    x.restore(); x.lineWidth = 3; x.strokeStyle = sd.ps.some(q => q.mine) ? '#2a7fc9' : '#fff'; x.beginPath(); x.arc(pg.cx, cy2, R2, 0, 7); x.stroke();
+    x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.font = '11px "Trebuchet MS", sans-serif'; x.fillStyle = '#4a5b6b';
+    x.fillText(sd.ps.length + ' faceme' + (sd.ps.length > 1 ? 's' : '') + ' · ' + np + ' ' + (np > 1 ? 'people' : 'person'), pg.cx, cy2 + R2 + 18);
+    layout.terrs.push({ id: sd.id, pts: pg.pts, ps: sd.ps, bb: (() => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; pg.pts.forEach(([px, py]) => { a = Math.min(a, px); b = Math.min(b, py); c = Math.max(c, px); d = Math.max(d, py); }); return { x: a, y: b, w: c - a, h: d - b }; })() });
   });
   // recurring people lines
   const byW = new Map(); layout.pins.filter((lp, i, arr) => arr.findIndex(q => q.x === lp.x && q.y === lp.y) === i).forEach(lp => { const w = lp.pin.who; if (!w) return; if (!byW.has(w)) byW.set(w, []); byW.get(w).push(lp); });
@@ -706,7 +697,7 @@ function renderPeople() {
 function mouthFrame(fr, m) { const n = frameCount(fr); if (!n) return -1; if (fr.k === 3 || n === 3) return m; return [0, Math.floor(n / 3), Math.floor(n * 2 / 3)][m]; }
 let zoom = null;
 function closeZoom(instant) {
-  if (!zoom) return; const zz = zoom;
+  if (!zoom) return; const zz = zoom; clearInterval(zz.iv);
   if (!instant && zz.back) { const b = zz.back; zz.back = null; closeZoom(true); b(); return; }
   zoom = null; cancelAnimationFrame(zz.raf); if (zz.bs) { try { zz.bs.stop(); } catch (e) {} }
   sel = null; renderMap();
@@ -733,7 +724,39 @@ async function openAny(p, r, instant, back) {
   const wrap = $id('tWrap'); openPin(full ? { ...full, pk: p.pk } : { ...p, words: [], dur: 0, gone: true }, { x: 0, y: 0, w: wrap.clientWidth, h: wrap.clientHeight }, true); if (zoom) zoom.back = back;
 }
 // zoom into one person on a territory: their screenshots in time order, newest at the bottom; tap one for the face + dialogue
-function openPerson(g, r, instant) {
+// group a territory's pins by the person replied to
+function peopleIn(ps) {
+  const m = new Map(); ps.slice().sort((a, b) => a.t - b.t).forEach(p => { const k = p.who || 'anon'; if (!m.has(k)) m.set(k, []); m.get(k).push(p); });
+  return [...m.entries()].map(([who, list]) => { const pr = PEOPLE[who] || {}; return { who, ps: list, name: pr.name || list.map(q => q.wname).find(Boolean) || 'someone', pfp: pr.pfp || list.map(q => q.wpfp || q.pfp).find(Boolean) || '' }; })
+    .sort((a, b) => b.ps.length - a.ps.length || b.ps[b.ps.length - 1].t - a.ps[a.ps.length - 1].t);
+}
+const pfpHTML = g => g.pfp ? `<span class="zpf" style="background-image:url('${escH(g.pfp)}')"></span>` : `<span class="zpf" style="background:${g.who === 'anon' ? '#b9c6d3' : `hsl(${hueOf(g.who)},45%,55%)`}">${g.who === 'anon' ? '?' : escH((g.name || '?').replace(/^@/, '')[0].toUpperCase())}</span>`;
+// zoom level 2: one territory, its people as pfps, each with a screenshot underneath that cycles through their posts
+function openTerr(tid, r, instant) {
+  closeZoom(true);
+  const wrap = $id('tWrap'), t = terrOf(tid) || { name: 'somewhere' }, hue = hueOf(tid), tl = (layout && layout.terrs || []).find(q => q.id === tid); if (!tl) return;
+  const G = peopleIn(tl.ps);
+  const z = document.createElement('div'); z.className = 'zm zt';
+  z.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:hsl(${hue},55%,94%);border-color:${t.verified ? `hsl(${hue},35%,60%)` : '#c9a46a'}`;
+  z.innerHTML = `<div class="zin"><div class="zh">${iconHTML(t, t.site === 'x' ? 'sq' : '')}<b>${escH(t.name)}</b>${badge(t)}<span class="zmeta">· ${tl.ps.length} faceme${tl.ps.length > 1 ? 's' : ''}</span>${t.invite ? `<a class="zjoin" href="https://discord.gg/${escH(t.invite)}" target="_blank" rel="noopener">join ↗</a>` : ''}<button class="zx" aria-label="Back to the map">✕</button></div>
+    <div class="zpeople">${G.map((g, i) => `<button class="zpn" data-i="${i}"><span class="zpfw">${pfpHTML(g).replace('class="zpf"', 'class="zpf big"')}${g.ps.length > 1 ? `<span class="zcnt">${g.ps.length}</span>` : ''}</span><b>${escH(g.name)}</b>
+      <span class="zcyc">${g.ps.slice(-4).map((p, k) => `<img src="${escH(p.shot || '')}" alt="" style="opacity:${k === Math.min(3, g.ps.length - 1) ? 1 : 0}">`).join('')}</span></button>`).join('')}</div></div>`;
+  wrap.appendChild(z);
+  zoom = { z, r, p: { id: '' }, terr: tid };
+  const full = { x: 0, y: 0, w: wrap.clientWidth, h: wrap.clientHeight };
+  if (instant) { Object.assign(z.style, { transition: 'none', left: '0px', top: '0px', width: full.w + 'px', height: full.h + 'px' }); z.classList.add('open'); requestAnimationFrame(() => { z.style.transition = ''; }); }
+  else requestAnimationFrame(() => requestAnimationFrame(() => { Object.assign(z.style, { left: '0px', top: '0px', width: full.w + 'px', height: full.h + 'px' }); z.classList.add('open'); }));
+  // each person's screenshot slowly cycles through their latest few, out of step with each other
+  let tick = 0; zoom.iv = setInterval(() => { tick++; z.querySelectorAll('.zcyc').forEach((c, i) => { const ims = c.querySelectorAll('img'); if (ims.length < 2 || (tick + i) % 2) return; const cur = [...ims].findIndex(im => im.style.opacity === '1'); ims[cur].style.opacity = 0; ims[(cur + 1) % ims.length].style.opacity = 1; }); }, 1300);
+  z.onclick = e => {
+    if (e.target.closest('.zx')) { e.stopPropagation(); closeZoom(); return; }
+    if (e.target.closest('a')) return;
+    const b = e.target.closest('.zpn'); if (!b) return;
+    const g = G[+b.dataset.i], br = b.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+    openPerson({ ...g, terr: tid }, { x: br.left - wr.left, y: br.top - wr.top, w: br.width, h: br.height }, false, () => openTerr(tid, full, true));
+  };
+}
+function openPerson(g, r, instant, back) {
   closeZoom(true);
   const wrap = $id('tWrap'), t = terrOf(g.terr) || { name: 'somewhere' }, hue = hueOf(g.terr || '');
   const z = document.createElement('div'); z.className = 'zm zp';
@@ -743,7 +766,7 @@ function openPerson(g, r, instant) {
     <div class="ztl">${g.ps.map((p, i) => `<button class="zti" data-i="${i}"><span class="ztd">${agoS(p.t)}${p.mine ? ' · you' : ''}</span><span class="ztsh">${p.shot ? `<img src="${escH(p.shot)}" alt="">` : '<i>no screenshot</i>'}</span><canvas class="ztf" width="32" height="32"></canvas></button>`).join('')}</div></div>`;
   wrap.appendChild(z);
   z.querySelectorAll('.ztf').forEach((c, i) => { const p = g.ps[i]; const cx = c.getContext('2d'); cx.imageSmoothingEnabled = false; if (p.frames && frameCount(p.frames)) { c.width = p.frames.w; c.height = p.frames.h; cx.imageSmoothingEnabled = false; cx.drawImage(frameCanvas(p.frames, 0), 0, 0); } else { cx.fillStyle = '#666'; cx.fillRect(0, 0, 32, 32); } });
-  zoom = { z, r, person: g, p: { id: '' } };
+  zoom = { z, r, person: g, p: { id: '' }, back };
   const full = { x: 0, y: 0, w: wrap.clientWidth, h: wrap.clientHeight };
   if (instant) { Object.assign(z.style, { transition: 'none', left: '0px', top: '0px', width: full.w + 'px', height: full.h + 'px' }); z.classList.add('open'); requestAnimationFrame(() => { z.style.transition = ''; }); }
   else requestAnimationFrame(() => requestAnimationFrame(() => { Object.assign(z.style, { left: '0px', top: '0px', width: full.w + 'px', height: full.h + 'px' }); z.classList.add('open'); }));
@@ -751,7 +774,7 @@ function openPerson(g, r, instant) {
   z.onclick = e => {
     if (e.target.closest('.zx')) { e.stopPropagation(); closeZoom(); return; }
     const it = e.target.closest('.zti'); if (!it) return;
-    const p = g.ps[+it.dataset.i]; openAny(p, full, true, () => openPerson(g, r, true));
+    const p = g.ps[+it.dataset.i]; openAny(p, full, true, () => openPerson(g, r, true, back));
   };
 }
 function openPin(p, r, instant) {
