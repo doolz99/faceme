@@ -326,6 +326,7 @@ try { S.shy = localStorage.getItem('faceme.shy') === '1'; } catch (e) {}
 
 let toastT;
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('show'), 2400); }
+window.FMH = { get S() { return S; }, get A() { return A; }, get cv() { return cv; }, get INTRO() { return INTRO; }, tone: (...a) => tone(...a), ensureAudio: () => ensureAudio(), toast: t => toast(t) };
 const fmt = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60), x = String(s % 60).padStart(2, '0'); return m + ':' + x; };
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => 1 - Math.pow(1 - t, 3);
@@ -784,7 +785,7 @@ function sound(kind, delay) {
   (TR_SND[kind] || TR_SND.dive)(t + CUT_END);
 }
 let last = '';
-function pick() { let k; do { k = KINDS[Math.random() * KINDS.length | 0]; } while (k === last && KINDS.length > 1); last = k; return k; }
+function pick() { const K = window.FMP ? FMP.introKinds(KINDS) : KINDS; let k; do { k = K[Math.random() * K.length | 0]; } while (k === last && K.length > 1); last = k; return k; }
 return { draw, sound, pick };
 })();
 
@@ -1692,7 +1693,7 @@ async function finishWC() {
   discordCut(st, bleeps, st.vCens);
   setGif(st.gifBlob);
   renderBleeps();
-  prepareRound(st);
+  prepareRound(st).then(() => { if (window.FMP) FMP.ready(st.words || []); });
 }
 
 /* ---------- Discord cut: same video with a "click to reply" arrow pointing up at the masked link above it ---------- */
@@ -2195,7 +2196,9 @@ function stopRecording(reason) {
   if (!S.recorder || S.outroStart) return;
   S.stopReason = reason || 'user';
   disconnectMic();
-  S.outro = OUTRO_POOL[Math.random() * OUTRO_POOL.length | 0];
+  const oPool = window.FMP ? FMP.outroPool(OUTRO_POOL) : OUTRO_POOL;
+  S.outro = oPool[Math.random() * oPool.length | 0];
+  if (window.FMP) FMP.endCapture();
   S.outroStart = performance.now();
   outroSound();
   $('recBtn').disabled = true;
@@ -2222,6 +2225,7 @@ async function finalize() {
   let blob = new Blob(S.chunks, { type }); S.chunks = [];
   if (type === 'video/webm') { try { blob = await fixWebmDuration(blob, dur); } catch (e) {} }
   showResult(blob, type);
+  if (window.FMP) FMP.ready([]);
 }
 
 async function fixWebmDuration(blob, durationMs) {
@@ -2268,16 +2272,17 @@ $('recBtn').addEventListener('click', async () => {
   await fontReady;
   if (S.shy) await loadVoice();
   connectMic();
+  if (window.FMP) FMP.startCapture(S.ev);
   S.shyAnim = SHY_ANIMS[Math.random() * SHY_ANIMS.length | 0];
   const t0 = performance.now();
   drawCam(t0, t0 / 1000); takeSnap();
-  S.recLink = S.ev ? S.ev.link : ''; if (S.ev) planEvidence(); S.thumb = S.ev ? 'thisyou' : pickThumb(); drawThumb(); S.thumbUntil = t0 + THUMB * 1000;
+  S.recLink = S.ev ? S.ev.link : ''; if (S.ev) planEvidence(); S.thumb = S.ev && (!window.FMP || FMP.has('thumb:thisyou')) ? 'thisyou' : pickThumb(); drawThumb(); S.thumbUntil = t0 + THUMB * 1000;
   if (await startAnyRecording()) {
     S.avatar = ''; if (S.shy) rollShy(); S.introKind = INTROS.pick(); S.slotted = false; S.introStart = t0 + THUMB * 1000;
     try { INTROS.sound(S.introKind, THUMB); } catch (e) { console.error(e); }
     setRecUI(true);
     if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {}
-  }
+  } else if (window.FMP) FMP.endCapture(true);
   $('recBtn').disabled = false;
 });
 
@@ -2288,6 +2293,7 @@ function showResult(blob, type) {
   const name = 'face-me-' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()) + '.' + ext;
   const url = URL.createObjectURL(blob);
   S.result = { blob, url, name, type };
+  if (window.FMP) FMP.newResult();
   S.round = baseRound(); S.chainEnc = ''; setSumWait(false); refreshChainEnc();
   $('outVideo').src = url;
   $('outSize').textContent = (blob.size / MB).toFixed(2) + ' MB';
@@ -2589,7 +2595,7 @@ addEventListener('pageshow', e => { if (e.persisted) document.getElementById('do
   const cv = document.getElementById('drips'), g = cv.getContext('2d'), src = document.getElementById('out'), scr = document.getElementById('screen'), floorEl = document.querySelector('.dw-floor');
   let top = 0, floorY = 0, drips = [], puddles = [], specks = [], nextAt = 0, last = performance.now(), lay = 0;
   const panel = document.querySelector('main.panel') || scr;
-  const layout = () => { const r = scr.getBoundingClientRect(), pr = panel.getBoundingClientRect(), f = floorEl.getBoundingClientRect(); top = pr.bottom + scrollY - 2; floorY = f.top + scrollY - top; const w = document.documentElement.clientWidth, h = Math.max(10, Math.round(floorY + 160));
+  const layout = () => { const r = scr.getBoundingClientRect(), pr = (document.getElementById('terrSec') || panel).getBoundingClientRect(), f = floorEl.getBoundingClientRect(); top = pr.bottom + scrollY - 2; floorY = f.top + scrollY - top; const w = document.documentElement.clientWidth, h = Math.max(10, Math.round(floorY + 160));
     cv.style.top = top + 'px'; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } };
   const colorAt = sx => { try { const d = src.getContext('2d').getImageData(Math.max(0, Math.min(src.width - 1, sx | 0)), src.height - 2, 1, 1).data; return `rgb(${d[0]},${d[1]},${d[2]})`; } catch (e) { return '#232a33'; } };
   function spawn(now) { const r = scr.getBoundingClientRect(); if (!r.width) return; const x = r.left + 10 + Math.random() * (r.width - 20), sx = (x - r.left) / r.width * src.width;
@@ -2626,5 +2632,6 @@ addEventListener('pageshow', e => { if (e.persisted) document.getElementById('do
     if (vis) listen(); else leaveT = setTimeout(() => { if (room) { room.leave(); room = null; heard.clear(); } }, 30000); }, { rootMargin: '400px' }).observe(document.getElementById('doorway'));
   setInterval(show, 2000); })();
 </script>
+<script src="pins.js"></script>
 </body>
 </html>
