@@ -339,7 +339,7 @@ try { S.shy = localStorage.getItem('faceme.shy') === '1'; } catch (e) {}
 
 let toastT;
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('show'), 2400); }
-window.FMH = { get S() { return S; }, get A() { return A; }, get cv() { return cv; }, get INTRO() { return INTRO; }, tone: (...a) => tone(...a), ensureAudio: () => ensureAudio(), toast: t => toast(t) };
+window.FMH = { get S() { return S; }, get A() { return A; }, get cv() { return cv; }, get INTRO() { return INTRO; }, get chainIn() { return A.chainIn; }, tone: (...a) => tone(...a), ensureAudio: () => ensureAudio(), toast: t => toast(t) };
 const fmt = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60), x = String(s % 60).padStart(2, '0'); return m + ':' + x; };
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => 1 - Math.pow(1 - t, 3);
@@ -2672,7 +2672,7 @@ addEventListener('pageshow', e => { if (e.persisted) document.getElementById('do
     if (vis) listen(); else leaveT = setTimeout(() => { if (room) { room.leave(); room = null; heard.clear(); } }, 30000); }, { rootMargin: '400px' }).observe(document.getElementById('doorway'));
   setInterval(show, 2000); })();
 </script>
-<script src="pins.js?b=120"></script>
-<script>const FM_BUILD = 120; document.getElementById('fmVer').textContent = 'build ' + FM_BUILD + (window.FMP ? '' : ' · map failed to load');</script>
+<script src="pins.js?b=121"></script>
+<script>const FM_BUILD = 121; document.getElementById('fmVer').textContent = 'build ' + FM_BUILD + (window.FMP ? '' : ' · map failed to load');</script>
 </body>
 </html>

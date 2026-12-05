@@ -43,9 +43,9 @@ FMP.startCapture = ev => {
   FMP.endCapture(true);
   const c = { t0: performance.now(), frames: [], ts: [], lvs: [], segs: [], voiced: 0, lvNow: 0, shot: null, big: null, full: ev && ev.cv ? ev.cv : null, link: ev ? (ev.link || '') : '' };
   if (ev && ev.cv) {
-    const s = ev.cv, k1 = Math.min(1, 200 / s.width), k2 = Math.min(1, 520 / s.width);
+    const s = ev.cv, k1 = Math.min(1, 360 / s.width), k2 = Math.min(1, 520 / s.width);
     const a = document.createElement('canvas'); a.width = Math.round(s.width * k1); a.height = Math.round(s.height * k1); a.getContext('2d').drawImage(s, 0, 0, a.width, a.height);
-    c.shot = a.toDataURL('image/jpeg', 0.6);
+    c.shot = a.toDataURL('image/jpeg', 0.55);
     const b = document.createElement('canvas'); b.width = Math.round(s.width * k2); b.height = Math.round(s.height * k2); b.getContext('2d').drawImage(s, 0, 0, b.width, b.height);
     c.big = b;
   }
@@ -60,9 +60,9 @@ FMP.startCapture = ev => {
   }, 200);
   // voice: only keep the stretches where there's sound, downsampled to 6 kHz
   try {
-    const ac = HX.A.ac, tr = HX.A.dest && HX.A.dest.stream.getAudioTracks()[0];
-    if (ac && tr) {
-      const src = ac.createMediaStreamSource(new MediaStream([tr])), sp = ac.createScriptProcessor(2048, 1, 1), z = ac.createGain(); z.gain.value = 0;
+    const ac = HX.A.ac, src = HX.A.chainIn;   // your voice only (after shy-mode disguise), before intro/outro sounds are mixed in
+    if (ac && src) {
+      const sp = ac.createScriptProcessor(2048, 1, 1), z = ac.createGain(); z.gain.value = 0;
       src.connect(sp); sp.connect(z); z.connect(ac.destination);
       const acT0 = ac.currentTime, sr = ac.sampleRate; let floor = 0.01, hang = 0, prev = null, open = null;
       sp.onaudioprocess = e => {
@@ -71,12 +71,12 @@ FMP.startCapture = ev => {
         const tt = (e.playbackTime || ac.currentTime) - acT0, n = Math.floor(inp.length * VSR / sr), ds = new Float32Array(n), r = sr / VSR;
         for (let i = 0; i < n; i++) { let a = 0, k = 0; for (let j = Math.floor(i * r); j < Math.floor((i + 1) * r) && j < inp.length; j++) { a += inp[j]; k++; } ds[i] = k ? a / k : 0; }
         floor = rms < floor ? floor * 0.8 + rms * 0.2 : floor * 0.995 + rms * 0.005;
-        const on = live() && rms > Math.max(0.01, floor * 2.6);
-        if (on) hang = 6; else if (hang > 0) hang--;
+        const on = live() && rms > Math.max(0.018, floor * 3.2);
+        if (on) hang = 4; else if (hang > 0) hang--;
         if ((on || hang > 0) && live() && c.voiced < VMAX) {
           if (!open) { open = { t: prev ? prev.t : tt, parts: prev ? [prev.d] : [] }; c.segs.push(open); }
           open.parts.push(ds); c.voiced += ds.length / VSR;
-        } else open = null;
+        } else { if (open && open.parts.length < 5) { c.segs.pop(); c.voiced -= open.parts.reduce((a, p) => a + p.length, 0) / VSR; } open = null; }
         prev = { t: tt, d: ds };
       };
       c.audio = { src, sp, z };
@@ -86,7 +86,7 @@ FMP.startCapture = ev => {
 };
 FMP.endCapture = drop => {
   if (!cap) return; clearInterval(cap.iv); cap.dur = (performance.now() - cap.t0) / 1000;
-  if (cap.audio) { try { cap.audio.sp.onaudioprocess = null; cap.audio.src.disconnect(); cap.audio.sp.disconnect(); cap.audio.z.disconnect(); } catch (e) {} cap.audio = null; }
+  if (cap.audio) { try { cap.audio.sp.onaudioprocess = null; cap.audio.src.disconnect(cap.audio.sp); cap.audio.sp.disconnect(); cap.audio.z.disconnect(); } catch (e) {} cap.audio = null; }
   if (drop) cap = null;
 };
 
@@ -292,6 +292,20 @@ css.textContent = `
 .rp .ctl{display:flex;gap:8px;align-items:center}
 .rp .ctl button{flex:none;height:36px;padding:0 16px;border-radius:18px;border:1px solid #3f8a1e;background:linear-gradient(#b6ec8a,#6cc93a 50%,#55b829 51%,#78d145);color:#fff;font:700 13px "Trebuchet MS",sans-serif}
 .rp .ctl small{font-size:11px;color:#8fa6c4}
+.zm{position:absolute;border:2px solid;border-radius:12px;overflow:hidden;transition:left .35s ease,top .35s ease,width .35s ease,height .35s ease;box-shadow:0 4px 14px rgba(0,30,60,.25);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.zm .zin{position:absolute;inset:0;padding:10px;display:flex;flex-direction:column;gap:8px;opacity:0;transition:opacity .2s .2s}
+.zm.open .zin{opacity:1}
+.zh{display:flex;align-items:center;gap:6px;font-size:13px;color:#2b3a48;min-width:0}.zh .zmeta{color:#5a6b7b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}.zh b{white-space:nowrap}
+.zh .fmic{width:20px;height:20px;font-size:10px}
+.zx{flex:none;width:36px;height:36px;border-radius:18px;border:1px solid #b9cbdc;background:#fff;color:#2b3a48;font-size:16px;font-weight:700}
+.zshot{flex:1;min-height:0;display:flex;filter:drop-shadow(0 2px 6px rgba(0,0,0,.25));align-items:center;justify-content:center}
+.zshot img{width:100%;height:100%;object-fit:contain;display:block}
+.zno{padding:14px;border-radius:8px;background:#313338;color:#dbdee1;font-size:14px}
+.zdlg{flex:none;display:flex;gap:10px;align-items:stretch;padding:8px;border-radius:10px;background:#141a26;border:3px solid #e9eef5;min-height:84px;box-sizing:border-box}
+.zdlg canvas{flex:none;width:64px;height:64px;border-radius:6px;image-rendering:pixelated;background:#222;align-self:center}
+.ztx{flex:1;position:relative;color:#fff;font:600 17px/1.3 "Trebuchet MS",sans-serif;padding-right:16px;min-width:0;word-wrap:break-word}
+.zc{position:absolute;right:0;bottom:0;color:#f5a623;font-size:14px}.zc.blink{animation:zb .8s steps(1) infinite}@keyframes zb{50%{opacity:0}}
+.zf{flex:none;display:flex;justify-content:space-between;font-size:11px;color:#5a6b7b}.zf a{color:#2a6aa6}
 .prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e1ecf5}
 .prow .pf{flex:none;width:36px;height:36px;border-radius:6px;background:#c9dcec center/cover;border:2px solid #d3e3f0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700}
 .prow .pn{flex:1;display:flex;flex-direction:column;gap:2px;font-size:14px;font-weight:700}.prow .pn small{font-size:11px;font-weight:400;color:#5a6b7b}
@@ -510,21 +524,20 @@ function showRewards(rew) {
 }
 
 /* ---------- territories section ---------- */
-let sec = null, layout = null, sel = null, play = null;
+let sec = null, layout = null, sel = null;
 function mountSection() {
   const main = document.querySelector('main.panel'); if (!main) return;
   sec = document.createElement('section'); sec.className = 'panel tsec'; sec.id = 'terrSec'; sec.setAttribute('aria-label', 'Your territories');
   sec.innerHTML = `<div class="ph"><span>YOUR TERRITORIES</span><span style="font-size:12px" id="tCount"></span></div><div class="tb">
     <div class="lvrow"><span class="lvb"><small>LEVEL</small><span id="tLv">1</span></span><div style="flex:1"><div class="lvbar"><i id="tBar"></i></div><div class="lvtx" id="tXp"></div></div></div>
     <div id="tEmpty" class="tleg" hidden>Add a screenshot (and its message link) before you record, then pin it after. Each server or X account you reply into becomes a territory here.</div>
-    <canvas id="tMap" aria-label="Map of the places you've faced, tap a pin to replay it"></canvas>
+    <div id="tWrap" style="position:relative"><canvas id="tMap" aria-label="Map of the places you've faced, tap a pin to replay it"></canvas></div>
     <div class="tleg" id="tLeg">each pin = a post you faced · coloured lines = the same person in different places · dashed border = unverified</div>
-    <div class="rp" id="tRp" hidden></div>
     <div id="tPeople"></div>
     <details><summary style="font-size:13px;font-weight:700;color:#2a6aa6;cursor:pointer">Unlocks</summary><div class="ulist" id="tUl" style="margin-top:8px"></div></details>
   </div>`;
   main.after(sec);
-  $id('tMap').addEventListener('click', e => { if (!layout) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const hit = layout.pins.find(p => x >= p.x - 4 && x <= p.x + p.w + 10 && y >= p.y - 4 && y <= p.y + p.h + 10); if (hit) openPin(hit.pin); });
+  $id('tMap').addEventListener('click', e => { if (!layout) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const hit = layout.pins.find(p => x >= p.x - 4 && x <= p.x + p.w + 10 && y >= p.y - 4 && y <= p.y + p.h + 10); if (hit) openPin(hit.pin, hit); });
   addEventListener('resize', () => { clearTimeout(mountSection.rt); mountSection.rt = setTimeout(renderMap, 150); });
 }
 const imgCache = new Map();
@@ -553,7 +566,7 @@ function renderMap() {
   $id('tEmpty').hidden = !!PINS.length; cvs.hidden = !PINS.length; $id('tLeg').hidden = !PINS.length;
   renderPeople();
   if (!PINS.length) { layout = null; return; }
-  const W = cvs.clientWidth || 340, H = Math.max(230, Math.min(440, 190 + byT.size * 40 + PINS.length * 8)), dpr = Math.min(2, devicePixelRatio || 1);
+  const W = cvs.clientWidth || 340, H = Math.max(320, Math.min(460, 280 + byT.size * 30 + PINS.length * 6)), dpr = Math.min(2, devicePixelRatio || 1);
   cvs.width = W * dpr; cvs.height = H * dpr; cvs.style.height = H + 'px';
   const x = cvs.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
   x.fillStyle = '#dce9f4'; x.fillRect(0, 0, W, H);
@@ -624,60 +637,86 @@ function renderPeople() {
 }
 
 /* ---------- replay ---------- */
-function stopPlay() { if (!play) return; cancelAnimationFrame(play.raf); clearTimeout(play.to); if (play.au) { try { play.au.pause(); } catch (e) {} URL.revokeObjectURL(play.url); } if (play.bs) { try { play.bs.stop(); } catch (e) {} } play = null; }
-function openPin(p) {
-  stopPlay(); sel = p.id; renderMap();
-  const rp = $id('tRp'), t = TERRS[p.terr] || { name: 'somewhere' }, who = PEOPLE[p.who];
-  rp.hidden = false;
-  rp.innerHTML = `<div class="rh">${iconHTML(t, t.site === 'x' ? 'sq' : '')}<b>${escH(t.name)}</b>${badge(t)}<span style="color:#8fa6c4">· ${agoS(p.t)}${who ? ' · to ' + escH(who.name) : ''}</span></div>
-    <div class="stage" id="rpStage">${p.shot ? `<img class="post" src="${escH(p.shot)}" alt="Their post (screenshot)">` : (p.text ? `<div class="post none" style="padding:10px;height:auto;justify-content:flex-start">“${escH(p.text)}”</div>` : '<div class="post none">no screenshot on this one</div>')}<canvas class="head" id="rpHead" width="32" height="32"></canvas><div class="bub" id="rpBub" hidden></div></div>
-    <div class="ctl"><button id="rpPlay">▶ replay</button><small>${p.voice ? 'your voice' : 'no voice kept'}${p.link ? ` · <a href="${escH(p.link)}" target="_blank" rel="noopener" style="color:#8fa6c4">open post</a>` : ''}</small></div>`;
-  $id('rpPlay').onclick = () => runPin(p);
-  setTimeout(() => runPin(p), 60);
-  rp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}
-// face frame for mouth state: 0 closed, 1 half, 2 open (old pins with many frames map onto three of them)
 function mouthFrame(fr, m) { const n = frameCount(fr); if (!n) return -1; if (fr.k === 3 || n === 3) return m; return [0, Math.floor(n / 3), Math.floor(n * 2 / 3)][m]; }
-function runPin(p) {
-  stopPlay();
-  const st = $id('rpStage'), hd = $id('rpHead'), bub = $id('rpBub'); if (!st || !hd) return;
-  const W = st.clientWidth, postEl = st.querySelector('.post'), ph = postEl ? postEl.offsetHeight : 90;
-  const restX = 8, restY = Math.max(20, Math.min(ph - 24, 150));
-  const fw = p.frames ? p.frames.w : 32; hd.width = fw; hd.height = p.frames ? p.frames.h : 32;
-  hd.style.transition = 'none'; hd.style.left = (W - 80) + 'px'; hd.style.top = (restY + 40) + 'px'; bub.hidden = true; bub.textContent = '';
-  const hx = hd.getContext('2d'); hx.imageSmoothingEnabled = false;
-  let lastM = -1;
-  const draw = m => { if (m === lastM) return; lastM = m; const i = p.frames ? mouthFrame(p.frames, m) : -1; if (i >= 0) { hx.clearRect(0, 0, hd.width, hd.height); hx.drawImage(frameCanvas(p.frames, i), 0, 0); } else { hx.fillStyle = '#555'; hx.fillRect(0, 0, hd.width, hd.height); } };
-  draw(0);
-  requestAnimationFrame(() => { hd.style.transition = ''; hd.style.left = restX + 'px'; hd.style.top = restY + 'px'; });
-  st.style.minHeight = (restY + 90) + 'px';
-  play = {};
-  play.to = setTimeout(() => {
-    bub.hidden = false; bub.style.left = (restX + 90) + 'px'; bub.style.top = (restY + 4) + 'px'; bub.style.right = '0';
-    let clock = null;
-    if (p.voice && p.vmime === 'adpcm') {
-      try { HX.ensureAudio(); const ac = HX.A.ac; if (ac.state === 'suspended') ac.resume(); const f = adpcmDec(b64d(p.voice.a), p.voice.n), buf = ac.createBuffer(1, f.length, p.voice.sr); buf.copyToChannel(f, 0);
-        const bs = ac.createBufferSource(); bs.buffer = buf; bs.connect(ac.destination); const t0 = ac.currentTime + 0.05; bs.start(t0); play.bs = bs; clock = () => ac.currentTime - t0; } catch (e) { console.warn(e); }
-    } else if (p.voice) {
-      try { play.url = URL.createObjectURL(new Blob([b64d(p.voice)], { type: p.vmime || 'audio/webm' })); const au = new Audio(play.url); play.au = au; au.play().catch(() => {}); clock = () => au.currentTime; } catch (e) {}
-    }
-    const t0 = performance.now(); if (!clock) clock = () => (performance.now() - t0) / 1000;
-    const words = p.words || [], end = Math.max(p.dur || 0, words.length ? words[words.length - 1][2] : 0);
-    // typewriter: each word types out over its own time; the mouth flips half/open on every new letter, shuts between words
-    const tick = () => {
-      if (!play) return;
-      const t = clock(); let txt = '', typing = false;
-      for (const [w, a, b] of words) {
+let zoom = null;
+function closeZoom(instant) {
+  if (!zoom) return; const zz = zoom; zoom = null; cancelAnimationFrame(zz.raf); if (zz.bs) { try { zz.bs.stop(); } catch (e) {} }
+  sel = null; renderMap();
+  if (instant) { zz.z.remove(); return; }
+  zz.z.classList.remove('open'); Object.assign(zz.z.style, { left: zz.r.x + 'px', top: zz.r.y + 'px', width: zz.r.w + 'px', height: zz.r.h + 'px' });
+  setTimeout(() => zz.z.remove(), 380);
+}
+function dialogueLines(p) {
+  const L = []; let cur = null;
+  (p.words || []).forEach(w => {
+    if (cur && (w[1] - cur.b > 0.55 || (cur.text + ' ' + w[0]).length > 46)) { L.push(cur); cur = null; }
+    if (!cur) cur = { text: '', a: w[1], b: w[2], ws: [] };
+    cur.text += (cur.text ? ' ' : '') + w[0]; cur.b = w[2]; cur.ws.push(w);
+  });
+  if (cur) L.push(cur);
+  if (!L.length) L.push({ text: p.voice ? '…' : '(no words on this one)', a: 0, b: p.dur || 1.5, ws: [] });
+  return L;
+}
+function openPin(p, r) {
+  closeZoom(true);
+  sel = p.id; renderMap();
+  const wrap = $id('tWrap'), t = TERRS[p.terr] || { name: 'somewhere' }, who = PEOPLE[p.who], hue = hueOf(p.terr || '');
+  const z = document.createElement('div'); z.className = 'zm';
+  z.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:hsl(${hue},55%,94%);border-color:${t.verified ? `hsl(${hue},35%,60%)` : '#c9a46a'}`;
+  z.innerHTML = `<div class="zin"><div class="zh">${iconHTML(t, t.site === 'x' ? 'sq' : '')}<b>${escH(t.name)}</b>${badge(t)}<span class="zmeta">· ${agoS(p.t)}${who ? ' · to ' + escH(who.name) : ''}</span><button class="zx" aria-label="Back to the map">✕</button></div>
+    <div class="zshot">${p.shot ? `<img src="${escH(p.shot)}" alt="Their post (screenshot)">` : `<div class="zno">${p.text ? '“' + escH(p.text) + '”' : 'no screenshot on this one'}</div>`}</div>
+    <div class="zdlg"><canvas width="${p.frames ? p.frames.w : 32}" height="${p.frames ? p.frames.h : 32}" aria-label="Your face"></canvas><div class="ztx"><span class="zt"></span><span class="zc"></span></div></div>
+    <div class="zf"><span class="zhint">tap to continue</span>${p.link ? `<a href="${escH(p.link)}" target="_blank" rel="noopener">open post ↗</a>` : ''}</div></div>`;
+  wrap.appendChild(z);
+  zoom = { z, p, r, i: -1, lines: dialogueLines(p), done: true, lastM: -1, cv: z.querySelector('canvas'), tx: z.querySelector('.zt'), car: z.querySelector('.zc') };
+  zoom.cx = zoom.cv.getContext('2d'); zoom.cx.imageSmoothingEnabled = false; faceDraw(0);
+  if (p.voice && p.vmime === 'adpcm') { try { HX.ensureAudio(); const ac = HX.A.ac, f = adpcmDec(b64d(p.voice.a), p.voice.n); zoom.buf = ac.createBuffer(1, f.length, p.voice.sr); zoom.buf.copyToChannel(f, 0); } catch (e) { console.warn(e); } }
+  requestAnimationFrame(() => requestAnimationFrame(() => { Object.assign(z.style, { left: '0px', top: '0px', width: wrap.clientWidth + 'px', height: wrap.clientHeight + 'px' }); z.classList.add('open'); }));
+  z.onclick = e => { if (e.target.closest('.zx')) { e.stopPropagation(); closeZoom(); return; } if (e.target.closest('a')) return; advance(); };
+  setTimeout(() => { if (zoom && zoom.z === z) advance(); }, 420);
+}
+function faceDraw(m) {
+  const zz = zoom; if (!zz || m === zz.lastM) return; zz.lastM = m; const p = zz.p, i = p.frames ? mouthFrame(p.frames, m) : -1;
+  if (i >= 0) { zz.cx.clearRect(0, 0, zz.cv.width, zz.cv.height); zz.cx.drawImage(frameCanvas(p.frames, i), 0, 0); } else { zz.cx.fillStyle = '#555'; zz.cx.fillRect(0, 0, zz.cv.width, zz.cv.height); }
+}
+function advance() {
+  const zz = zoom; if (!zz) return;
+  if (!zz.done) { zz.skip = true; return; }                         // first tap finishes the line
+  if (zz.i >= zz.lines.length - 1) zz.i = -1;                       // at the end: start again
+  playLine(zz.i + 1);
+}
+function playLine(i) {
+  const zz = zoom; if (!zz) return; cancelAnimationFrame(zz.raf); if (zz.bs) { try { zz.bs.stop(); } catch (e) {} zz.bs = null; }
+  zz.i = i; zz.done = false; zz.skip = false; const L = zz.lines[i], last = i === zz.lines.length - 1;
+  zz.car.textContent = ''; zz.car.classList.remove('blink');
+  let clock;
+  if (zz.buf) {
+    try { const ac = HX.A.ac; if (ac.state === 'suspended') ac.resume(); const bs = ac.createBufferSource(); bs.buffer = zz.buf; bs.connect(ac.destination);
+      const off = Math.max(0, L.a - 0.08), dur = Math.max(0.05, Math.min(zz.buf.duration - off, L.b - L.a + 0.3)), st = ac.currentTime + 0.03; bs.start(st, off, dur); zz.bs = bs; clock = () => L.a + (ac.currentTime - st); } catch (e) { console.warn(e); }
+  }
+  const t0 = performance.now(); if (!clock) clock = () => L.a + (performance.now() - t0) / 1000;
+  const tick = () => {
+    if (zoom !== zz) return;
+    const t = clock(); let txt = '', typing = false;
+    if (zz.skip) txt = L.text;
+    else if (L.ws.length) {
+      for (const [w, a, b] of L.ws) {
         if (t < a) break;
         if (t >= b) { txt += (txt ? ' ' : '') + w; continue; }
-        const k = Math.max(1, Math.ceil((t - a) / Math.max(0.05, b - a) * w.length)); txt += (txt ? ' ' : '') + w.slice(0, k); typing = true; break;
+        txt += (txt ? ' ' : '') + w.slice(0, Math.max(1, Math.ceil((t - a) / Math.max(0.05, b - a) * w.length))); typing = true; break;
       }
-      bub.textContent = words.length ? (txt || '…') : '(no transcript)';
-      draw(typing ? (txt.length % 2 ? 2 : 1) : 0);
-      if (t < end + 0.4) play.raf = requestAnimationFrame(tick); else draw(0);
-    };
-    tick();
-  }, 650);
+    } else { txt = L.text.slice(0, Math.floor((performance.now() - t0) / 35)); typing = txt.length < L.text.length; }
+    zz.tx.textContent = txt;
+    faceDraw(typing ? (txt.length % 2 ? 2 : 1) : 0);
+    if (zz.skip || txt.length >= L.text.length && t >= L.b + 0.1 - (L.ws.length ? 0 : 99)) {
+      zz.tx.textContent = L.text; faceDraw(0); zz.done = true;
+      zz.car.textContent = last ? '↺' : '▼'; zz.car.classList.add('blink');
+      zz.z.querySelector('.zhint').textContent = last ? 'tap to replay · ✕ for the map' : 'tap to continue';
+      return;
+    }
+    zz.raf = requestAnimationFrame(tick);
+  };
+  tick();
 }
 
 /* ---------- boot ---------- */
