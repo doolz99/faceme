@@ -197,9 +197,40 @@ async function pubPin(pin) {
   while (enc.length > 60000 && body.voice && body.voice.n > 6000) { const n = Math.floor(body.voice.n * 0.7); body.voice = { ...body.voice, n, a: b64e(b64d(body.voice.a).slice(0, Math.ceil(n / 2))) }; enc = await gz(JSON.stringify(body)); }
   if (enc.length > 60000 && body.voice) { delete body.voice; delete body.vmime; enc = await gz(JSON.stringify(body)); }
   while (enc.length > 60000 && body.frames && body.frames.ts.length > 8) { body.frames = thinFrames(body.frames); enc = await gz(JSON.stringify(body)); }
-  return send([['d', 'fmpin:' + pin.id], ['t', 'faceme-pin'], ['terr', pin.terr || '']], enc).catch(() => 0);
+  const n = await send([['d', 'fmpin:' + pin.id], ['t', 'faceme-pin'], ['terr', pin.terr || '']], enc).catch(() => 0);
+  if (n) pubLite(pin);
+  return n;
 }
 function thinFrames(fr) { const n = fr.w * fr.h / 2, b = b64d(fr.px), keep = fr.ts.map((_, i) => i).filter(i => i % 2 === 0), out = new Uint8Array(keep.length * n); keep.forEach((i, k) => out.set(b.subarray(i * n, i * n + n), k * n)); return { ...fr, px: b64e(out), ts: keep.map(i => fr.ts[i]) }; }
+/* ---------- everyone's territories ---------- */
+const GT = {}, GP = new Map(), FULL = new Map(); let MYPK = '';
+const terrOf = id => TERRS[id] || GT[id];
+function shrinkShot(src, w) { return new Promise(res => { if (!src) return res(''); const im = new Image(); im.onload = () => { const k = Math.min(1, w / im.width), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.6)); }; im.onerror = () => res(''); im.src = src; }); }
+async function pubLite(pin) {
+  const lite = { id: pin.id, t: pin.t, terr: pin.terr || '', shot: await shrinkShot(pin.shot, 140), frames: pin.frames || null };
+  const n = await send([['d', 'fmpinl:' + pin.id], ['t', 'faceme-pinlite'], ['terr', pin.terr || '']], JSON.stringify(lite)).catch(() => 0);
+  if (n) { pin.lite = 1; db.put(pin).catch(() => {}); }
+  return n;
+}
+async function pullGlobal() {
+  try { MYPK = (await keys()).pk; } catch (e) {}
+  const terrs = new Map(), lites = new Map();
+  await Promise.all(RELAYS.map(u => relayTalk(u, ['REQ', 'all', { kinds: [30078], '#t': ['faceme-terr', 'faceme-pinlite'], limit: 400 }], m => {
+    if (m[0] === 'EVENT' && m[2]) { const e = m[2], tt = (e.tags.find(t => t[0] === 't') || [])[1], d = (e.tags.find(t => t[0] === 'd') || [])[1] || '';
+      const key = e.pubkey + '|' + d; const box = tt === 'faceme-terr' ? terrs : lites; const o = box.get(key); if (!o || o.created_at < e.created_at) box.set(key, e); }
+    if (m[0] === 'EOSE' || m[0] === 'CLOSED') return true; }, 8000)));
+  // territories: a verified record with an invite beats an unverified one; among verified, the first one made wins
+  [...terrs.values()].sort((a, b) => a.created_at - b.created_at).forEach(e => { try { const t = JSON.parse(e.content); if (!t || !t.id) return; const o = GT[t.id]; if (!o || (!o.verified && t.verified)) GT[t.id] = { id: t.id, site: t.site, name: String(t.name || '').slice(0, 40), icon: typeof t.icon === 'string' && t.icon.length < 30000 ? t.icon : '', verified: !!t.verified, invite: t.invite || '' }; } catch (x) {} });
+  lites.forEach(e => { try { const p = JSON.parse(e.content); if (!p || !p.id || e.pubkey === MYPK) return; GP.set(p.id, { id: p.id, t: p.t | 0, terr: String(p.terr || ''), shot: typeof p.shot === 'string' ? p.shot : '', frames: p.frames || null, pk: e.pubkey, lite: true }); } catch (x) {} });
+  renderMap();
+  // backfill previews for my own pins made before this existed
+  PINS.filter(p => !p.lite).forEach(p => pubLite(p));
+}
+async function fetchFull(p) {
+  if (FULL.has(p.id)) return FULL.get(p.id); let ev = null;
+  await Promise.all(RELAYS.map(u => relayTalk(u, ['REQ', 'one', { kinds: [30078], authors: [p.pk], '#d': ['fmpin:' + p.id], limit: 1 }], m => { if (m[0] === 'EVENT' && m[2] && m[2].pubkey === p.pk) { ev = m[2]; return true; } if (m[0] === 'EOSE' || m[0] === 'CLOSED') return true; }, 6000)));
+  if (!ev) return null; try { const full = await ungz(ev.content); full.pk = p.pk; FULL.set(p.id, full); return full; } catch (e) { return null; }
+}
 async function pullMine() {
   const { pk } = await keys(); const got = new Map();
   await Promise.all(RELAYS.map(u => relayTalk(u, ['REQ', 'mine', { kinds: [30078], authors: [pk], '#t': ['faceme-pin', 'faceme-terr', 'faceme-person', 'faceme-progress'], limit: 500 }], m => {
@@ -346,7 +377,7 @@ function buildCard() {
     if (!PEOPLE[tid]) PC.newWho = { id: tid, site: 'x', name: '@' + lk.handle, verified: true, auto: true };
     PC.who = tid;
   } else if (lk && lk.site === 'discord' && lk.guild) {
-    const tid = 'd:' + lk.guild; if (TERRS[tid]) PC.terr = tid; else PC.setup = 'terr';
+    const tid = 'd:' + lk.guild; if (TERRS[tid]) PC.terr = tid; else if (GT[tid]) { PC.newTerr = { ...GT[tid], auto: true }; PC.terr = tid; } else PC.setup = 'terr';
   } else if (lk && lk.dm) {
     PC.terr = 'dm'; if (!TERRS.dm) PC.newTerr = { id: 'dm', site: 'discord', name: 'Discord DMs', verified: true, auto: true };
   } else { const recent = Object.values(TERRS).sort((a, b) => (b.used || 0) - (a.used || 0))[0]; if (recent) PC.terr = recent.id; }
@@ -528,16 +559,16 @@ let sec = null, layout = null, sel = null;
 function mountSection() {
   const main = document.querySelector('main.panel'); if (!main) return;
   sec = document.createElement('section'); sec.className = 'panel tsec'; sec.id = 'terrSec'; sec.setAttribute('aria-label', 'Your territories');
-  sec.innerHTML = `<div class="ph"><span>YOUR TERRITORIES</span><span style="font-size:12px" id="tCount"></span></div><div class="tb">
+  sec.innerHTML = `<div class="ph"><span>TERRITORIES</span><span style="font-size:12px" id="tCount"></span></div><div class="tb">
     <div class="lvrow"><span class="lvb"><small>LEVEL</small><span id="tLv">1</span></span><div style="flex:1"><div class="lvbar"><i id="tBar"></i></div><div class="lvtx" id="tXp"></div></div></div>
-    <div id="tEmpty" class="tleg" hidden>Add a screenshot (and its message link) before you record, then pin it after. Each server or X account you reply into becomes a territory here.</div>
+    <div id="tEmpty" class="tleg" hidden>Nobody's pinned a faceme yet. Add the post you're replying to (screenshot + link) before you record, then pin it after. Each server or X account becomes a territory here, for everyone to see.</div>
     <div id="tWrap" style="position:relative"><canvas id="tMap" aria-label="Map of the places you've faced, tap a pin to replay it"></canvas></div>
-    <div class="tleg" id="tLeg">each pin = a post you faced · coloured lines = the same person in different places · dashed border = unverified</div>
+    <div class="tleg" id="tLeg">everyone's facemes, by server · <b style="color:#2a7fc9">blue frame</b> = yours · coloured lines = the same person in different places · dashed border = unverified</div>
     <div id="tPeople"></div>
     <details><summary style="font-size:13px;font-weight:700;color:#2a6aa6;cursor:pointer">Unlocks</summary><div class="ulist" id="tUl" style="margin-top:8px"></div></details>
   </div>`;
   main.after(sec);
-  $id('tMap').addEventListener('click', e => { if (!layout) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const lk = (layout.links || []).find(q => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); if (lk) { window.open(lk.url, '_blank', 'noopener'); return; } const hit = layout.pins.find(p => x >= p.x - 4 && x <= p.x + p.w + 10 && y >= p.y - 4 && y <= p.y + p.h + 10); if (hit) openPin(hit.pin, hit); });
+  $id('tMap').addEventListener('click', e => { if (!layout) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const lk = (layout.links || []).find(q => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); if (lk) { window.open(lk.url, '_blank', 'noopener'); return; } const hit = layout.pins.find(p => x >= p.x - 4 && x <= p.x + p.w + 10 && y >= p.y - 4 && y <= p.y + p.h + 10); if (hit) openAny(hit.pin, hit); });
   addEventListener('resize', () => { clearTimeout(mountSection.rt); mountSection.rt = setTimeout(renderMap, 150); });
 }
 const imgCache = new Map();
@@ -560,13 +591,14 @@ function renderMap() {
   $id('tLv').textContent = l; $id('tBar').style.width = Math.round((XP - a) / (z - a) * 100) + '%';
   $id('tXp').textContent = (XP - a) + ' / ' + (z - a) + ' XP' + (nu ? ' · next: ' + nu.ks.map(NICE).join(', ') + ' at level ' + nu.lv : ' · everything unlocked');
   $id('tUl').innerHTML = LV.map(([lv, ks]) => `<div class="${lv <= l ? 'got' : ''}"><span class="n">${lv}</span><span class="${lv <= l ? '' : 'lk'}">${ks.map(NICE).join(', ')}${lv <= l ? '' : ' · locked'}</span></div>`).join('');
-  const cvs = $id('tMap'), byT = new Map();
-  PINS.forEach(p => { const k = p.terr || 'n:?'; if (!byT.has(k)) byT.set(k, []); byT.get(k).push(p); });
-  $id('tCount').textContent = PINS.length ? PINS.length + ' pinned · ' + byT.size + ' place' + (byT.size > 1 ? 's' : '') : '';
-  $id('tEmpty').hidden = !!PINS.length; cvs.hidden = !PINS.length; $id('tLeg').hidden = !PINS.length;
+  const cvs = $id('tMap'), byT = new Map(), mine = new Set(PINS.map(p => p.id)), ALL = PINS.map(p => ({ ...p, mine: true })).concat([...GP.values()].filter(p => !mine.has(p.id)));
+  ALL.forEach(p => { const k = p.terr || 'n:?'; if (!byT.has(k)) byT.set(k, []); byT.get(k).push(p); });
+  const people = new Set(ALL.map(p => p.pk || 'me')).size;
+  $id('tCount').textContent = ALL.length ? ALL.length + ' facemes · ' + byT.size + ' place' + (byT.size > 1 ? 's' : '') + (people > 1 ? ' · ' + people + ' people' : '') : '';
+  $id('tEmpty').hidden = !!ALL.length; cvs.hidden = !ALL.length; $id('tLeg').hidden = !ALL.length;
   renderPeople();
-  if (!PINS.length) { layout = null; return; }
-  const W = cvs.clientWidth || 340, H = Math.max(320, Math.min(460, 280 + byT.size * 30 + PINS.length * 6)), dpr = Math.min(2, devicePixelRatio || 1);
+  if (!ALL.length) { layout = null; return; }
+  const W = cvs.clientWidth || 340, H = Math.max(320, Math.min(460, 280 + byT.size * 30 + ALL.length * 6)), dpr = Math.min(2, devicePixelRatio || 1);
   cvs.width = W * dpr; cvs.height = H * dpr; cvs.style.height = H + 'px';
   const x = cvs.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
   x.fillStyle = '#dce9f4'; x.fillRect(0, 0, W, H);
@@ -589,7 +621,7 @@ function renderMap() {
   layout = { pins: [], links: [] };
   seeds.forEach((sd, i) => {
     const pg = polys[i]; if (pg.pts.length < 3) return;
-    const t = TERRS[sd.id] || { name: 'somewhere', verified: false }, hue = hueOf(sd.id);
+    const t = terrOf(sd.id) || { name: 'somewhere', verified: false }, hue = hueOf(sd.id);
     x.save(); x.beginPath(); pg.pts.forEach(([px, py], k) => k ? x.lineTo(px, py) : x.moveTo(px, py)); x.closePath();
     x.fillStyle = `hsl(${hue},55%,94%)`; x.fill(); x.lineJoin = 'round'; x.lineWidth = 2; x.strokeStyle = t.verified ? `hsl(${hue},35%,60%)` : '#c9a46a'; if (!t.verified) x.setLineDash([6, 4]); x.stroke(); x.restore();
     // label (icon + name) near the top of the region
@@ -616,7 +648,7 @@ function renderMap() {
       }
       if (!ok) { px = pg.cx - pw / 2 + k * 10; py = ly + 14 + k * 8; } placed.push([px, py]);   // never drop a pin: fall back to just under the name
       x.fillStyle = '#313338'; x.fillRect(px, py, pw, ph); const sh = getImg(p.shot); if (sh) { const k2 = Math.max(pw / sh.width, ph / sh.height); x.save(); x.beginPath(); x.rect(px, py, pw, ph); x.clip(); x.drawImage(sh, px, py, sh.width * k2, sh.height * k2); x.restore(); }
-      x.strokeStyle = sel === p.id ? '#f5a623' : '#fff'; x.lineWidth = 2; x.strokeRect(px, py, pw, ph);
+      x.strokeStyle = sel === p.id ? '#f5a623' : p.mine ? '#2a7fc9' : '#fff'; x.lineWidth = p.mine ? 2.5 : 2; x.strokeRect(px, py, pw, ph);
       if (p.frames && frameCount(p.frames)) { x.imageSmoothingEnabled = false; x.drawImage(frameCanvas(p.frames, 0), px + pw - 9, py + ph - 9, 18, 18); x.imageSmoothingEnabled = true; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.strokeRect(px + pw - 9, py + ph - 9, 18, 18); }
       layout.pins.push({ x: px, y: py, w: pw, h: ph, pin: p });
     });
@@ -635,9 +667,9 @@ function renderPeople() {
   PINS.forEach(p => { if (!p.who) return; const o = cnt.get(p.who) || { n: 0, t: new Set() }; o.n++; o.t.add(p.terr); cnt.set(p.who, o); });
   const rows = [...cnt.entries()].sort((a, b) => b[1].t.size - a[1].t.size || b[1].n - a[1].n).slice(0, 12);
   if (!rows.length) { box.innerHTML = ''; return; }
-  box.innerHTML = '<div style="font-size:13px;font-weight:700;color:#2b3a48;margin-bottom:2px">RECURRING</div>' + rows.map(([id, o]) => {
+  box.innerHTML = '<div style="font-size:13px;font-weight:700;color:#2b3a48;margin-bottom:2px">RECURRING · yours</div>' + rows.map(([id, o]) => {
     const p = PEOPLE[id] || { name: '?', verified: false }, col = o.t.size > 1 ? `hsl(${hueOf(id)},75%,50%)` : '#d3e3f0';
-    const tcs = [...o.t].map(tid => { const t = TERRS[tid] || {}; return `<i title="${escH(t.name || '')}" style="${t.icon ? `background-image:url('${escH(t.icon)}')` : `background:hsl(${hueOf(tid)},45%,52%)`}"></i>`; }).join('');
+    const tcs = [...o.t].map(tid => { const t = terrOf(tid) || {}; return `<i title="${escH(t.name || '')}" style="${t.icon ? `background-image:url('${escH(t.icon)}')` : `background:hsl(${hueOf(tid)},45%,52%)`}"></i>`; }).join('');
     return `<div class="prow"><span class="pf" style="border-color:${col};${p.pfp ? `background-image:url('${escH(p.pfp)}')` : `background:hsl(${hueOf(p.name)},45%,52%)`}">${p.pfp ? '' : escH((p.name || '?').replace(/^@/, '')[0].toUpperCase())}</span>
       <span class="pn"><span>${escH(p.name)}${badge(p)}</span><small>faced ${o.n}× · ${o.t.size} ${o.t.size === 1 ? 'territory' : 'territories'}${p.verified ? (p.site === 'x' ? ' · from link' : ' · User ID') : ''}</small></span><span class="tc">${tcs}</span></div>`;
   }).join('');
@@ -661,13 +693,20 @@ function dialogueLines(p) {
     cur.text += (cur.text ? ' ' : '') + w[0]; cur.b = w[2]; cur.ws.push(w);
   });
   if (cur) L.push(cur);
-  if (!L.length) L.push({ text: p.voice ? '…' : '(no words on this one)', a: 0, b: p.dur || 1.5, ws: [] });
+  if (!L.length) L.push({ text: p.loading ? 'loading…' : p.gone ? '(couldn’t load this one)' : p.voice ? '…' : '(no words on this one)', a: 0, b: p.dur || 1.5, ws: [] });
   return L;
 }
-function openPin(p, r) {
+async function openAny(p, r) {
+  if (!p.lite) return openPin(p, r);
+  openPin({ ...p, words: [], dur: 0, loading: true }, r);   // zoom in straight away with the preview
+  const full = await fetchFull(p);
+  if (!zoom || zoom.p.id !== p.id) return;
+  const wrap = $id('tWrap'); openPin(full ? { ...full, pk: p.pk } : { ...p, words: [], dur: 0, gone: true }, { x: 0, y: 0, w: wrap.clientWidth, h: wrap.clientHeight }, true);
+}
+function openPin(p, r, instant) {
   closeZoom(true);
   sel = p.id; renderMap();
-  const wrap = $id('tWrap'), t = TERRS[p.terr] || { name: 'somewhere' }, who = PEOPLE[p.who], hue = hueOf(p.terr || '');
+  const wrap = $id('tWrap'), t = terrOf(p.terr) || { name: 'somewhere' }, who = p.mine || !p.pk ? PEOPLE[p.who] : null, hue = hueOf(p.terr || '');
   const z = document.createElement('div'); z.className = 'zm';
   z.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:hsl(${hue},55%,94%);border-color:${t.verified ? `hsl(${hue},35%,60%)` : '#c9a46a'}`;
   z.innerHTML = `<div class="zin"><div class="zh">${iconHTML(t, t.site === 'x' ? 'sq' : '')}<b>${escH(t.name)}</b>${badge(t)}<span class="zmeta">· ${agoS(p.t)}${who ? ' · to ' + escH(who.name) : ''}</span>${t.invite ? `<a class="zjoin" href="https://discord.gg/${escH(t.invite)}" target="_blank" rel="noopener">join ↗</a>` : ''}<button class="zx" aria-label="Back to the map">✕</button></div>
@@ -680,7 +719,8 @@ function openPin(p, r) {
   if (p.voice && p.vmime === 'adpcm') { try { HX.ensureAudio(); const ac = HX.A.ac, f = adpcmDec(b64d(p.voice.a), p.voice.n); zoom.buf = ac.createBuffer(1, f.length, p.voice.sr); zoom.buf.copyToChannel(f, 0); } catch (e) { console.warn(e); } }
   requestAnimationFrame(() => requestAnimationFrame(() => { Object.assign(z.style, { left: '0px', top: '0px', width: wrap.clientWidth + 'px', height: wrap.clientHeight + 'px' }); z.classList.add('open'); }));
   z.onclick = e => { if (e.target.closest('.zx')) { e.stopPropagation(); closeZoom(); return; } if (e.target.closest('a')) return; advance(); };
-  setTimeout(() => { if (zoom && zoom.z === z) advance(); }, 420);
+  if (instant) { Object.assign(z.style, { transition: 'none', left: '0px', top: '0px', width: wrap.clientWidth + 'px', height: wrap.clientHeight + 'px' }); z.classList.add('open'); requestAnimationFrame(() => { z.style.transition = ''; }); }
+  if (!p.loading) setTimeout(() => { if (zoom && zoom.z === z) advance(); }, instant ? 60 : 420); else { zoom.tx.textContent = 'loading…'; }
 }
 function faceDraw(m) {
   const zz = zoom; if (!zz || m === zz.lastM) return; zz.lastM = m; const p = zz.p, i = p.frames ? mouthFrame(p.frames, m) : -1;
@@ -727,7 +767,7 @@ function playLine(i) {
 }
 
 /* ---------- boot ---------- */
-function boot() { mountSection(); pinsReady.then(() => { renderMap(); setTimeout(() => pullMine().catch(() => {}), 1500); }); }
+function boot() { mountSection(); pinsReady.then(() => { renderMap(); setTimeout(() => pullMine().catch(() => {}).then(() => pullGlobal()).catch(() => {}), 1500); }); }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
-FMP._debug = { get layout() { return layout; }, get pins() { return PINS; }, get terrs() { return TERRS; }, get people() { return PEOPLE; }, setXP(v) { XP = v; ls.set('faceme.xp', XP); renderMap(); }, packFrames, parseLink };
+FMP._debug = { GP, GT, render: () => renderMap(), get layout() { return layout; }, get pins() { return PINS; }, get terrs() { return TERRS; }, get people() { return PEOPLE; }, setXP(v) { XP = v; ls.set('faceme.xp', XP); renderMap(); }, packFrames, parseLink };
 })();
