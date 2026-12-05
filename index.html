@@ -930,27 +930,46 @@ function lmUpdate(now) {
   } catch (e) { return false; }
   return true;
 }
-// faceless: your real camera, but the face is smoothed over in your own skin tone (no eyes, brows, nose or mouth)
+// faceless: your real face and lighting, with the eyes, brows, nostrils and mouth painted over from the skin around them
 const FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
-const fl = { c: document.createElement('canvas'), skin: null };
+// each feature: the points it covers, a skin point above it and one below it (for a top-to-bottom shade), and how much to grow it
+const FL_FEATS = [
+  { pts: [33, 133, 159, 145, 160, 144, 158, 153, 70, 63, 105, 66, 107, 46, 53, 52, 65, 55], top: [67, 109], bot: [118, 117, 119], grow: [1.35, 1.6] },
+  { pts: [362, 263, 386, 374, 387, 373, 385, 380, 300, 293, 334, 296, 336, 276, 283, 282, 295, 285], top: [297, 338], bot: [347, 346, 348], grow: [1.35, 1.6] },
+  { pts: [61, 291, 0, 17, 37, 267, 84, 314, 40, 270, 91, 321, 13, 14], top: [164, 167, 393], bot: [200, 199, 175], grow: [1.35, 1.6] },
+  { pts: [98, 327, 2, 97, 326, 240, 460, 64, 294], top: [195, 5], bot: [164, 0], grow: [1.25, 1.4] }];
+const fl = { a: document.createElement('canvas'), b: document.createElement('canvas'), m: document.createElement('canvas'), prev: null, nz: null };
 function faceless(W, H, now) {
-  g.drawImage(lo, 0, 0, W, H); lmUpdate(now); const P = glowSt.pts;
-  if (!P || now - glowSt.seen > 350) { // lost the face: never show it, blur the whole frame instead
-    g.save(); g.filter = 'blur(' + Math.max(6, W / 18) + 'px)'; g.drawImage(lo, 0, 0, W, H); g.restore(); return; }
-  // sample skin from the cheeks and forehead, smoothed over time
-  let r = 0, gg = 0, b = 0, n = 0;
-  [50, 280, 151, 205, 425].forEach(i => { try { const d = lg.getImageData(Math.round(P[i].x * lo.width), Math.round(P[i].y * lo.height), 1, 1).data; r += d[0]; gg += d[1]; b += d[2]; n++; } catch (e) {} });
-  if (n) { const c = [r / n, gg / n, b / n]; fl.skin = fl.skin ? fl.skin.map((v, k) => v + (c[k] - v) * .15) : c; }
-  const sk = fl.skin || [190, 150, 120], col = (k, a = 1) => `rgba(${Math.min(255, sk[0] * k) | 0},${Math.min(255, sk[1] * k) | 0},${Math.min(255, sk[2] * k) | 0},${a})`;
-  const pts = FACE_OVAL.map(i => [P[i].x * W, P[i].y * H]), bb = bbox(pts), grow = (k, dy = 0) => pts.map(([x, y]) => [bb.cx + (x - bb.cx) * k, bb.cy + (y - bb.cy) * k + dy * bb.h]);
-  const c = fl.c; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const x = c.getContext('2d'); x.clearRect(0, 0, W, H);
-  const fill = (sh, style) => { x.beginPath(); sh.forEach(([px, py], i) => i ? x.lineTo(px, py) : x.moveTo(px, py)); x.closePath(); x.fillStyle = style; x.fill(); };
-  const gr = x.createRadialGradient(bb.cx - bb.w * .08, bb.cy - bb.h * .12, bb.w * .05, bb.cx, bb.cy, Math.max(bb.w, bb.h) * .62);
-  gr.addColorStop(0, col(1.08)); gr.addColorStop(.6, col(1)); gr.addColorStop(1, col(.8));
-  fill(grow(1.06, -.01), gr);
-  const sh2 = x.createLinearGradient(0, bb.y0, 0, bb.y1); sh2.addColorStop(0, col(.9, 0)); sh2.addColorStop(.75, col(.9, 0)); sh2.addColorStop(1, col(.72, .55)); fill(grow(1.06, -.01), sh2); // a little shade under the chin
-  g.save(); g.filter = 'blur(' + Math.max(2, bb.w / 14) + 'px)'; g.drawImage(c, 0, 0); g.filter = 'none'; g.restore();
-  x.clearRect(0, 0, W, H); fill(grow(.93, -.01), gr); g.save(); g.filter = 'blur(' + Math.max(1, bb.w / 40) + 'px)'; g.drawImage(c, 0, 0); g.restore();
+  g.drawImage(lo, 0, 0, W, H);
+  // raw, unsmoothed points this time (smoothing is what made it drag), nudged ahead by how fast you're moving
+  let L = null; if (S.lm && lo.width > 1) try { const ts = Math.max(now, (S.lastLmTs || 0) + 1); S.lastLmTs = ts; const r = S.lm.detectForVideo(lo, ts); L = r && r.faceLandmarks && r.faceLandmarks[0]; } catch (e) {}
+  if (!L) { if (!fl.prev || now - fl.seen > 250) { g.save(); g.filter = 'blur(' + Math.max(6, W / 18) + 'px)'; g.drawImage(lo, 0, 0, W, H); g.restore(); return; } L = fl.prev; }
+  else { const pv = fl.prev; fl.vel = pv ? Math.hypot(L[1].x - pv[1].x, L[1].y - pv[1].y) : 0; fl.prev = L.map((q, i) => pv && fl.vel < .05 ? { x: q.x + (q.x - pv[i].x) * .6, y: q.y + (q.y - pv[i].y) * .6 } : { x: q.x, y: q.y }); fl.seen = now; L = fl.prev; }
+  // work only in a small crop around the face (cheap), then paste it back
+  const motion = Math.min(1, (fl.vel || 0) * 30); let ox0 = 1e9, oy0 = 1e9, ox1 = -1e9, oy1 = -1e9; FACE_OVAL.forEach(i => { ox0 = Math.min(ox0, L[i].x * W); ox1 = Math.max(ox1, L[i].x * W); oy0 = Math.min(oy0, L[i].y * H); oy1 = Math.max(oy1, L[i].y * H); });
+  const mg = .18 + motion * .1, cx0 = Math.max(0, ox0 - (ox1 - ox0) * mg) | 0, cy0 = Math.max(0, oy0 - (oy1 - oy0) * mg) | 0, cw = Math.min(W, ox1 + (ox1 - ox0) * mg) - cx0 | 0, ch = Math.min(H, oy1 + (oy1 - oy0) * mg) - cy0 | 0;
+  if (cw < 8 || ch < 8) return; const k = Math.min(1, 220 / cw), ww = Math.max(8, cw * k | 0), wh = Math.max(8, ch * k | 0);
+  const X = i => (L[i].x * W - cx0) * k, Y = i => (L[i].y * H - cy0) * k; [fl.a, fl.b, fl.m].forEach(c => { if (c.width !== ww || c.height !== wh) { c.width = ww; c.height = wh; } });
+  const ax = fl.a.getContext('2d'), bx = fl.b.getContext('2d'), mx = fl.m.getContext('2d'), sample = ids => { let r = 0, gg = 0, b = 0, n = 0; ids.forEach(i => { try { const d = lg.getImageData(Math.round(L[i].x * lo.width), Math.round(L[i].y * lo.height), 1, 1).data; r += d[0]; gg += d[1]; b += d[2]; n++; } catch (e) {} }); return n ? [r / n, gg / n, b / n] : [180, 140, 115]; };
+  const faceW = Math.hypot(X(234) - X(454), Y(234) - Y(454)), src = () => ax.drawImage(g.canvas, cx0, cy0, cw, ch, 0, 0, ww, wh);
+  ax.clearRect(0, 0, ww, wh); src(); mx.clearRect(0, 0, ww, wh); mx.fillStyle = '#fff';
+  FL_FEATS.forEach(f => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; f.pts.forEach(i => { x0 = Math.min(x0, X(i)); x1 = Math.max(x1, X(i)); y0 = Math.min(y0, Y(i)); y1 = Math.max(y1, Y(i)); });
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2 * (f.grow[0] + motion * .3) + 2, ry = (y1 - y0) / 2 * (f.grow[1] + motion * .4) + 2;
+    const t = sample(f.top), b = sample(f.bot), gr = ax.createLinearGradient(0, cy - ry, 0, cy + ry); gr.addColorStop(0, `rgb(${t.map(v => v | 0)})`); gr.addColorStop(1, `rgb(${b.map(v => v | 0)})`);
+    ax.fillStyle = gr; ax.beginPath(); ax.ellipse(cx, cy, rx, ry, 0, 0, 7); ax.fill(); mx.beginPath(); mx.ellipse(cx, cy, rx * 1.02, ry * 1.02, 0, 0, 7); mx.fill(); });
+  // soften the filled patches into the real skin around them, then a little grain so it isn't plastic
+  bx.clearRect(0, 0, ww, wh); bx.filter = 'blur(' + Math.max(1.2, faceW / 40) + 'px)'; bx.drawImage(fl.a, 0, 0); bx.filter = 'none';
+  if (!fl.nz || fl.nz.width !== (ww >> 1)) { fl.nz = document.createElement('canvas'); fl.nz.width = ww >> 1; fl.nz.height = wh >> 1; } const nx = fl.nz.getContext('2d'), im = nx.createImageData(fl.nz.width, fl.nz.height); for (let q = 0; q < im.data.length; q += 4) { const v = 128 + (Math.random() - .5) * 26; im.data[q] = im.data[q + 1] = im.data[q + 2] = v; im.data[q + 3] = 255; } nx.putImageData(im, 0, 0);
+  bx.globalCompositeOperation = 'overlay'; bx.globalAlpha = .35; bx.drawImage(fl.nz, 0, 0, ww, wh); bx.globalAlpha = 1; bx.globalCompositeOperation = 'destination-in';
+  bx.filter = 'blur(' + Math.max(1.2, faceW / 55) + 'px)'; bx.drawImage(fl.m, 0, 0); bx.filter = 'none'; bx.globalCompositeOperation = 'source-over';
+  ax.clearRect(0, 0, ww, wh); src(); ax.drawImage(fl.b, 0, 0);
+  // a whisper of smoothing over the whole face so fine detail can't give you away
+  mx.clearRect(0, 0, ww, wh); mx.beginPath(); FACE_OVAL.forEach((i, q) => q ? mx.lineTo(X(i), Y(i)) : mx.moveTo(X(i), Y(i))); mx.closePath(); mx.fill();
+  bx.clearRect(0, 0, ww, wh); bx.filter = 'blur(' + Math.max(1, faceW / 70) + 'px)'; bx.drawImage(fl.a, 0, 0); bx.filter = 'none'; bx.globalCompositeOperation = 'destination-in'; bx.filter = 'blur(' + Math.max(2, faceW / 18) + 'px)'; bx.drawImage(fl.m, 0, 0); bx.filter = 'none'; bx.globalCompositeOperation = 'source-over';
+  ax.globalAlpha = .7; ax.drawImage(fl.b, 0, 0); ax.globalAlpha = 1;
+  // paste back only a soft-edged face shape, so no box shows around it
+  bx.clearRect(0, 0, ww, wh); bx.drawImage(fl.a, 0, 0); bx.globalCompositeOperation = 'destination-in'; bx.filter = 'blur(' + Math.max(2, faceW / 20) + 'px)'; bx.drawImage(fl.m, 0, 0); bx.filter = 'none'; bx.globalCompositeOperation = 'source-over';
+  g.drawImage(fl.b, 0, 0, ww, wh, cx0, cy0, cw, ch);
 }
 function shyGlow(now, W, H) {
   if (!lmUpdate(now)) return;
