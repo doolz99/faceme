@@ -596,11 +596,10 @@ function mountSection() {
     <div class="tleg" id="tLeg">pinch or scroll to zoom, drag to move · tap a server, a person, a head or a post to fly to it · tap empty space to step back out · <b style="color:#2a7fc9">blue</b> = you</div>
     <div id="tPeople"></div>
     <details class="pinc" style="border:0"><summary style="font-size:13px;font-weight:700;color:#2a6aa6;cursor:pointer">Your key · use the same account on every device</summary><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
-      <span style="font-size:12px;color:#4a5b6b">Make up your own key phrase, like a password with no username. Type the same phrase on any phone or computer and it's the same you there: pins, XP, unlocks, people. Anyone who knows it <b>is</b> you, so make it a few random words only you'd think of. There's no way to recover a forgotten one.</span>
+      <span style="font-size:12px;color:#4a5b6b">Make up any key phrase, like a password with no username. Type it on another phone or computer and it's the same you there: pins, XP, unlocks, people. Whoever knows it is you, and a forgotten one can't be recovered.</span>
       <div id="kStat" style="font-size:12px;color:#2b3a48"></div>
-      <label>Your key phrase<input id="kIn" type="password" autocomplete="new-password" placeholder="e.g. three random words"></label>
-      <label>Type it again<input id="kIn2" type="password" autocomplete="new-password"></label>
-      <div style="display:flex;gap:8px"><button class="gbtn green" id="kGo" style="flex:1;height:44px">Use this key</button><button class="sbtn y" id="kShow" type="button">show</button></div>
+      <label>Key phrase<span style="display:flex;gap:8px"><input id="kIn" type="password" autocomplete="off" style="flex:1"><button class="sbtn y" id="kShow" type="button">show</button></span></label>
+      <div style="display:flex;gap:8px"><button class="gbtn green" id="kNew" style="flex:1;height:44px;font-size:14px">Make a new key</button><button class="gbtn blue" id="kLog" style="flex:1;height:44px;font-size:14px">Use my key</button></div>
       <div id="kMsg" style="font-size:12px;color:#4a5b6b"></div></div></details>
     <details><summary style="font-size:13px;font-weight:700;color:#2a6aa6;cursor:pointer">Unlocks</summary><div class="ulist" id="tUl" style="margin-top:8px"></div></details>
   </div>`;
@@ -1036,7 +1035,11 @@ async function deriveKey(phrase) {
   for (let i = 0; i < 4; i++) { try { L.schnorr.getPublicKey(k); break; } catch (e) { k = L.sha256(k); } }
   return L.bytesToHex(k);
 }
-const phraseOk = s => { const n = normPhrase(s); return n.length >= 20 || (n.length >= 14 && n.split(' ').length >= 3); };
+const phraseOk = s => normPhrase(s).length > 0;
+async function accountExists(pk) {
+  let found = false, reached = 0; await Promise.all(RELAYS.map(u => relayTalk(u, ['REQ', 'ex', { kinds: [30078], authors: [pk], limit: 1 }], m => { if (m[0] === 'EVENT' && m[2] && m[2].pubkey === pk) { found = true; return true; } if (m[0] === 'EOSE' || m[0] === 'CLOSED') { reached++; return true; } }, 6000)));
+  return { found, reached };
+}
 async function signWith(hex, kind, tags, content) {
   const L = await ns(), sk = Uint8Array.from(hex.match(/../g).map(h => parseInt(h, 16))), pk = L.bytesToHex(L.schnorr.getPublicKey(sk));
   const ev = { pubkey: pk, created_at: Math.floor(Date.now() / 1000), kind, tags, content };
@@ -1048,12 +1051,16 @@ async function remoteXP(pk) {
   let best = 0; await Promise.all(RELAYS.map(u => relayTalk(u, ['REQ', 'xp', { kinds: [30078], authors: [pk], '#d': ['faceme-progress'], limit: 1 }], m => { if (m[0] === 'EVENT' && m[2] && m[2].pubkey === pk) { try { best = Math.max(best, JSON.parse(m[2].content).xp | 0); } catch (e) {} } if (m[0] === 'EOSE' || m[0] === 'CLOSED') return true; }, 6000)));
   return best;
 }
-async function useKey(phrase, say) {
-  say('making your key… (a few seconds, on purpose)');
+async function useKey(phrase, say, mode) {
+  say('making your key…');
   const hex = await deriveKey(phrase), oldHex = ls.get('faceme.sk', '');
-  if (hex === oldHex) { say('this device is already using that key ✓'); return; }
+  if (hex === oldHex) { say('this device is already using that key ✓'); return true; }
   const L = await ns(), newPk = L.bytesToHex(L.schnorr.getPublicKey(Uint8Array.from(hex.match(/../g).map(h => parseInt(h, 16)))));
-  say('checking your account…');
+  say('checking…');
+  const ex = await accountExists(newPk);
+  if (!ex.reached && !ex.found) { say('couldn’t reach the servers to check, try again in a bit'); return false; }
+  if (mode === 'new' && ex.found) { say('that key is already taken, pick a different one'); return false; }
+  if (mode === 'login' && !ex.found) { say('no account uses that key yet. Check it, or make it as a new key'); return false; }
   const theirs = await remoteXP(newPk), oldPk = MYPK;
   // switch, then move this device's stuff onto the account
   ls.set('faceme.sk', hex); ls.set('faceme.keymode', 'phrase'); MYPK = newPk;
@@ -1067,21 +1074,24 @@ async function useKey(phrase, say) {
   say('pulling in your other devices…');
   await pullMine().catch(() => {}); await pullGlobal().catch(() => {});
   renderMap(); keyStatus();
-  say('done ✓ this device is now your account');
+  say(mode === 'new' ? 'done ✓ your key is made. Use “Use my key” with it on your other devices' : 'done ✓ this device is now your account');
+  return true;
 }
 function keyStatus() {
   const el = $id('kStat'); if (!el) return;
   keys().then(({ pk }) => { MYPK = pk; const linked = ls.get('faceme.keymode', '') === 'phrase'; el.innerHTML = linked ? `using your key ✓ · account <b>#${pk.slice(0, 6)}</b> (same number on every device you've linked)` : `this device has its own random key (account <b>#${pk.slice(0, 6)}</b>). Set your key to use the same account everywhere.`; });
 }
 function bindKeyBox() {
-  const go = $id('kGo'); if (!go) return;
-  $id('kShow').onclick = () => { ['kIn', 'kIn2'].forEach(i => { const e = $id(i); e.type = e.type === 'password' ? 'text' : 'password'; }); };
-  go.onclick = async () => {
-    const a = $id('kIn').value, b = $id('kIn2').value, msg = $id('kMsg'), say = t => { msg.innerHTML = escH(t); };
-    if (!phraseOk(a)) { msg.innerHTML = '<span class="perr">Too easy to guess. Use 3 or more words (at least 14 letters), or 20+ characters.</span>'; return; }
-    if (normPhrase(a) !== normPhrase(b)) { msg.innerHTML = '<span class="perr">The two don’t match</span>'; return; }
-    go.disabled = true; try { await useKey(a, say); $id('kIn').value = $id('kIn2').value = ''; } catch (e) { console.warn(e); msg.innerHTML = '<span class="perr">Something went wrong, try again</span>'; } go.disabled = false;
+  const nb = $id('kNew'); if (!nb) return;
+  $id('kShow').onclick = () => { const e = $id('kIn'); e.type = e.type === 'password' ? 'text' : 'password'; $id('kShow').textContent = e.type === 'password' ? 'show' : 'hide'; };
+  const run = async mode => {
+    const a = $id('kIn').value, msg = $id('kMsg'), say = t => { msg.innerHTML = escH(t); };
+    if (!phraseOk(a)) { $id('kIn').focus(); return; }
+    nb.disabled = $id('kLog').disabled = true;
+    try { if (await useKey(a, say, mode)) $id('kIn').value = ''; } catch (e) { console.warn(e); say('something went wrong, try again'); }
+    nb.disabled = $id('kLog').disabled = false;
   };
+  nb.onclick = () => run('new'); $id('kLog').onclick = () => run('login');
   keyStatus();
 }
 function boot() { mountSection(); bindKeyBox(); pinsReady.then(() => { renderMap(); setTimeout(() => pullMine().catch(() => {}).then(() => pullGlobal()).catch(() => {}), 1500); }); }
