@@ -2588,15 +2588,16 @@ addEventListener('pageshow', e => { if (e.persisted) document.getElementById('do
 (() => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const cv = document.getElementById('drips'), g = cv.getContext('2d'), src = document.getElementById('out'), scr = document.getElementById('screen'), floorEl = document.querySelector('.dw-floor');
   let top = 0, floorY = 0, drips = [], puddles = [], specks = [], nextAt = 0, last = performance.now(), lay = 0;
-  const layout = () => { const r = scr.getBoundingClientRect(), f = floorEl.getBoundingClientRect(); top = r.bottom + scrollY - 4; floorY = f.top + scrollY - top; const w = document.documentElement.clientWidth, h = Math.max(10, Math.round(floorY + 160));
+  const panel = document.querySelector('main.panel') || scr;
+  const layout = () => { const r = scr.getBoundingClientRect(), pr = panel.getBoundingClientRect(), f = floorEl.getBoundingClientRect(); top = pr.bottom + scrollY - 2; floorY = f.top + scrollY - top; const w = document.documentElement.clientWidth, h = Math.max(10, Math.round(floorY + 160));
     cv.style.top = top + 'px'; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } };
   const colorAt = sx => { try { const d = src.getContext('2d').getImageData(Math.max(0, Math.min(src.width - 1, sx | 0)), src.height - 2, 1, 1).data; return `rgb(${d[0]},${d[1]},${d[2]})`; } catch (e) { return '#232a33'; } };
   function spawn(now) { const r = scr.getBoundingClientRect(); if (!r.width) return; const x = r.left + 10 + Math.random() * (r.width - 20), sx = (x - r.left) / r.width * src.width;
-    drips.push({ x, sx, w: 3 + Math.random() * 5, head: 0, tail: 0, v: 0, ooze: 600 + Math.random() * 1200, born: now, len: 90 + Math.random() * 220, land: floorY + 6 + Math.random() * 70, col: colorAt(sx), hit: false }); }
+    drips.push({ x, sx, w: 2 + Math.random() * 2.2, head: 0, tail: 0, v: 0, ooze: 600 + Math.random() * 1200, born: now, len: 90 + Math.random() * 220, land: floorY + 6 + Math.random() * 70, col: colorAt(sx), hit: false }); }
   function frame(now) { requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now; if (document.hidden) return;
     if (now - lay > 1000) { lay = now; layout(); }
-    if (now > nextAt && drips.length < 14) { spawn(now); nextAt = now + 350 + Math.random() * 1100; }
-    g.clearRect(0, 0, cv.width, cv.height);
+    if (now > nextAt && drips.length < 6) { spawn(now); nextAt = now + 1100 + Math.random() * 2400; }
+    g.clearRect(0, 0, cv.width, cv.height); g.globalAlpha = .6;
     drips = drips.filter(d => { const age = now - d.born;
       if (age < d.ooze) d.head = 4 + 26 * (age / d.ooze) ** 2; // swelling at the lip before it lets go
       else if (!d.hit) { d.v = Math.min(820, d.v + 900 * dt); d.head += d.v * dt; d.tail = Math.max(d.tail, d.head - d.len); if (d.head >= d.land) { d.head = d.land; d.hit = true; for (let k = 0; k < 4; k++) specks.push({ x: d.x, y: d.land, vx: (Math.random() - .5) * 160, vy: -60 - Math.random() * 120, t: now, col: d.col }); } }
@@ -2607,8 +2608,8 @@ addEventListener('pageshow', e => { if (e.persisted) document.getElementById('do
       g.fillStyle = d.col; g.beginPath(); g.ellipse(d.x, d.head, d.w * .75, d.w * (d.hit ? .6 : 1.05), 0, 0, 6.283); g.fill(); return true; });
     specks = specks.filter(p => { const a = (now - p.t) / 1000; if (a > .5) return false; g.globalAlpha = 1 - a * 2; g.fillStyle = p.col; g.fillRect(p.x + p.vx * a, p.y + p.vy * a + 400 * a * a, 3, 3); g.globalAlpha = 1; return true; });
     puddles = puddles.filter(p => { const a = (now - p.t) / 1000; if (a > 14) return false; p.r += (p.rmax - p.r) * Math.min(1, dt * 3);
-      g.globalAlpha = Math.min(.9, 1.2 - a / 14); g.fillStyle = p.col; g.beginPath(); g.ellipse(p.x, p.y, p.r, p.r * .28, 0, 0, 6.283); g.fill(); g.globalAlpha = 1; return true; });
-    if (puddles.length > 40) puddles.splice(0, puddles.length - 40); }
+      g.globalAlpha = Math.min(.5, .7 - a / 20); g.fillStyle = p.col; g.beginPath(); g.ellipse(p.x, p.y, p.r, p.r * .28, 0, 0, 6.283); g.fill(); g.globalAlpha = 1; return true; });
+    if (puddles.length > 24) puddles.splice(0, puddles.length - 24); g.globalAlpha = 1; }
   addEventListener('resize', layout); layout(); requestAnimationFrame(frame); })();
 
 // ---------- the sign: is anyone in the world? (listens on a separate lobby channel; you don't join the world) ----------
