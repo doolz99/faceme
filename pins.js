@@ -41,7 +41,7 @@ let cap = null;
 const fc = document.createElement('canvas'); fc.width = FW; fc.height = FH; const fx = fc.getContext('2d', { willReadFrequently: true });
 FMP.startCapture = ev => {
   FMP.endCapture(true);
-  const c = { t0: performance.now(), frames: [], ts: [], voice: [], vmime: '', shot: null, big: null, link: ev ? (ev.link || '') : '' };
+  const c = { t0: performance.now(), frames: [], ts: [], voice: [], vmime: '', shot: null, big: null, full: ev && ev.cv ? ev.cv : null, link: ev ? (ev.link || '') : '' };
   if (ev && ev.cv) {
     const s = ev.cv, k1 = Math.min(1, 200 / s.width), k2 = Math.min(1, 520 / s.width);
     const a = document.createElement('canvas'); a.width = Math.round(s.width * k1); a.height = Math.round(s.height * k1); a.getContext('2d').drawImage(s, 0, 0, a.width, a.height);
@@ -264,8 +264,10 @@ FMP.ready = words => {
   if (!cap || !$id('result') || $id('result').hidden) return;
   if ($id('pinCard')) return;
   const c = cap; cap = null;
-  PC = { cap: c, words: words || [], link: parseLink(c.link), terr: null, who: null, pfp: null, newTerr: null, newWho: null };
+  PC = { cap: c, words: words || [], link: parseLink(c.link), terr: null, who: null, pfp: null, newTerr: null, newWho: null, textSrc: '', ocr: c.full ? 'busy' : '' };
+  if (c.big) { try { const g = guessPfp(c.big); if (g) { cropPfp(g.x, g.y, g.s); PC.pfpGuess = true; } } catch (e) { console.warn(e); } }
   buildCard();
+  if (c.full) readShot(c.full);
 };
 function buildCard() {
   const res = $id('result'), row = $id('resRow');
@@ -302,13 +304,15 @@ function renderCard() {
   if (PC.setup === 'who') h += `<div class="opt v"><b>Verify · paste their User ID</b><span style="font-size:12px;color:#5a6b7b">In Discord: long-press them → Copy User ID (turn on Developer Mode in Settings › Advanced). It's the same in every server, so they're recognised everywhere.</span>
     <label>Their name<input id="pWName" autocomplete="off" placeholder="what to call them"></label><div class="row2"><label>User ID<input id="pWId" inputmode="numeric" autocomplete="off" placeholder="17–20 digits"></label><button class="sbtn" id="pWGo">Verify</button></div><div id="pWMsg"></div>
     <button class="sbtn y" id="pWSave" style="align-self:flex-start">Or just the name (unverified)</button></div>`;
-  if (PC.cap.big) h += `<div class="lab">Tap their profile pic in the screenshot · +5 XP<div class="shotw"><canvas id="pShot"></canvas></div>${PC.pfp ? '<span class="pok">pfp cropped ✓ (tap again to redo)</span>' : ''}</div>`;
-  h += `<label>Paste the post's text · +10 XP<textarea id="pText" placeholder="Copy Text on the message, paste here">${escH(PC.text || '')}</textarea></label>`;
+  if (PC.cap.big) h += `<div class="lab">Their profile pic · +5 XP<div class="shotw"><canvas id="pShot"></canvas></div>${PC.pfp ? (PC.pfpGuess ? '<span class="pok">found it ✓ · wrong? tap the right spot</span>' : '<span class="pok">pfp set ✓ · tap again to redo</span>') : '<span style="font-size:12px">tap their pic in the screenshot</span>'}</div>`;
+  const ocrNote = ocrNoteText();
+  h += `<label>Post text · +10 XP pasted<textarea id="pText" placeholder="Copy Text on the message, paste here">${escH(PC.text || '')}</textarea><span id="pOcr" style="font-size:12px;font-weight:400">${ocrNote}</span></label>`;
   h += `<button class="gbtn green" id="pGo" style="height:52px">Pin it to the map</button>`;
   b.innerHTML = h;
   b.querySelectorAll('[data-t]').forEach(x => x.onclick = () => { const v = x.dataset.t; if (v === '+') PC.setup = 'terr'; else { PC.terr = v; if (PC.setup === 'terr') PC.setup = null; } keepText(); renderCard(); });
   b.querySelectorAll('[data-w]').forEach(x => x.onclick = () => { const v = x.dataset.w; if (v === '+') PC.setup = 'who'; else { PC.who = PC.who === v ? null : v; if (PC.setup === 'who') PC.setup = null; } keepText(); renderCard(); });
-  const pt = $id('pText'); if (pt) pt.oninput = () => { PC.text = pt.value; };
+  const pt = $id('pText'); if (pt) pt.oninput = () => { PC.text = pt.value; PC.textSrc = 'user'; };
+  const wn = $id('pWName'); if (wn && !wn.value && PC.ocrName) wn.value = PC.ocrName;
   if (PC.setup === 'terr') {
     $id('pInvGo').onclick = async () => {
       const code = inviteCode($id('pInv').value), msg = $id('pInvMsg'); if (!code) { msg.innerHTML = '<span class="perr">Paste an invite like discord.gg/abc123</span>'; return; }
@@ -342,19 +346,79 @@ function renderCard() {
     sc.onclick = e => {
       const r = sc.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * sc.width, py = (e.clientY - r.top) / r.height * sc.height;
       const s = Math.max(20, Math.round(sc.width * 0.1)), bx = Math.max(0, Math.min(sc.width - s, px - s / 2)), by = Math.max(0, Math.min(sc.height - s, py - s / 2));
-      const c = document.createElement('canvas'); c.width = c.height = 48; const cx = c.getContext('2d'); cx.beginPath(); cx.arc(24, 24, 24, 0, 7); cx.clip(); cx.drawImage(big, bx, by, s, s, 0, 0, 48, 48);
-      PC.pfp = c.toDataURL('image/png'); PC.pfpBox = { x: bx, y: by, s }; snd('tick'); keepText(); renderCard();
+      cropPfp(bx, by, s); PC.pfpGuess = false; snd('tick'); keepText(); renderCard();
     };
   }
   $id('pGo').onclick = doPin;
 }
+function ocrNoteText() { return PC.ocr === 'busy' ? 'reading the screenshot…' : PC.textSrc === 'ocr' ? 'read off the screenshot (+3) · fix it, or paste the exact text for +10' : PC.ocr === 'fail' ? 'couldn’t read it, paste the text instead' : ''; }
 function keepText() { const pt = $id('pText'); if (pt) PC.text = pt.value; }
+function cropPfp(bx, by, s) {
+  const big = PC.cap.big, c = document.createElement('canvas'); c.width = c.height = 48; const cx = c.getContext('2d'); cx.beginPath(); cx.arc(24, 24, 24, 0, 7); cx.clip(); cx.drawImage(big, bx, by, s, s, 0, 0, 48, 48);
+  PC.pfp = c.toDataURL('image/png'); PC.pfpBox = { x: bx, y: by, s };
+}
+// Discord puts the avatar as a round blob at the top left of a message: find the first roughly-round, avatar-sized blob there
+function guessPfp(big) {
+  const w = 260, k = w / big.width, h = Math.max(8, Math.round(big.height * k)), t = document.createElement('canvas'); t.width = w; t.height = h;
+  const x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(big, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data;
+  const cnt = new Map(); const edge = (px, py) => { const i = (py * w + px) * 4, key = (d[i] >> 4) << 8 | (d[i + 1] >> 4) << 4 | (d[i + 2] >> 4); cnt.set(key, (cnt.get(key) || 0) + 1); };
+  for (let px = 0; px < w; px++) { edge(px, 0); edge(px, h - 1); } for (let py = 0; py < h; py++) { edge(0, py); edge(w - 1, py); }
+  const bk = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0][0], bg = [(bk >> 8) * 16 + 8, ((bk >> 4) & 15) * 16 + 8, (bk & 15) * 16 + 8];
+  const RW = Math.round(w * 0.42), RH = Math.round(h * 0.85), m = new Uint8Array(RW * RH);
+  for (let py = 0; py < RH; py++) for (let px = 0; px < RW; px++) { const i = (py * w + px) * 4; if (Math.hypot(d[i] - bg[0], d[i + 1] - bg[1], d[i + 2] - bg[2]) > 42) m[py * RW + px] = 1; }
+  const seen = new Uint8Array(RW * RH), cands = [];
+  for (let st = 0; st < m.length; st++) {
+    if (!m[st] || seen[st]) continue;
+    let n = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1; const q = [st]; seen[st] = 1;
+    while (q.length) { const p = q.pop(), px = p % RW, py = p / RW | 0; n++; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py;
+      for (const nb of [p - 1, p + 1, p - RW, p + RW]) { if (nb < 0 || nb >= m.length || seen[nb] || !m[nb]) continue; if ((nb === p - 1 && px === 0) || (nb === p + 1 && px === RW - 1)) continue; seen[nb] = 1; q.push(nb); } }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, ar = bw / bh, fill = n / (bw * bh);
+    if (bw >= w * 0.05 && bw <= w * 0.32 && bh >= w * 0.05 && ar > 0.7 && ar < 1.4 && fill > 0.5 && fill < 0.97) cands.push({ x0, y0, bw, bh, score: y0 + x0 * 0.5 });
+  }
+  if (!cands.length) return null;
+  cands.sort((a, b) => a.score - b.score); const c = cands[0], sz = Math.max(c.bw, c.bh) + 2;
+  return { x: Math.max(0, (c.x0 - 1) / k), y: Math.max(0, (c.y0 - 1) / k), s: sz / k };
+}
+// read the screenshot's text (OCR), loaded only when needed; fills the text box as a guess you can fix
+let tessP = null;
+function tess() {
+  if (tessP) return tessP;
+  const base = new URL('vendor/tesseract/', location.href).href;
+  tessP = new Promise((res, rej) => { if (window.Tesseract) return res(); const sc = document.createElement('script'); sc.src = base + 'tesseract.min.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); })
+    .then(() => Tesseract.createWorker('eng', 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base + 'lang', gzip: true }))
+    .catch(e => { tessP = null; throw e; });
+  return tessP;
+}
+const TIME_RE = /(\b\d{1,2}[:.]\d{2}\s*(?:[ap]\.?m\.?)?\b|\btoday at\b|\byesterday\b|\b\d{1,2}\/\d{1,2}\/\d{2,4}\b)/i;
+async function readShot(src) {
+  const me = PC;
+  try {
+    const k = Math.max(1, Math.min(2.5, 1100 / src.width)), c = document.createElement('canvas'); c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, c.width, c.height);
+    const im = x.getImageData(0, 0, c.width, c.height), d = im.data; let sum = 0;
+    for (let i = 0; i < d.length; i += 4) { const v = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; d[i] = d[i + 1] = d[i + 2] = v; sum += v; }
+    if (sum / (d.length / 4) < 128) for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 255 - d[i];
+    x.putImageData(im, 0, 0);
+    if (PC.pfpBox && PC.cap.big) { const kk = c.width / PC.cap.big.width, edge = (PC.pfpBox.x + PC.pfpBox.s) * kk + 4; if (edge < c.width * 0.45) { x.fillStyle = 'rgb(' + d[0] + ',' + d[0] + ',' + d[0] + ')'; x.fillRect(0, 0, edge, c.height); } }
+    const wk = await tess(), r = await wk.recognize(c);
+    if (PC !== me) return;
+    const lines = (r.data.text || '').split('\n').map(l => l.trim()).filter(l => l.length > 1);
+    let name = '', body = [];
+    const clean = l => l.replace(/^(?:\S{1,4}\s+)?(?=\S)/, m => /[A-Za-z]{2}/.test(m) ? m : '').trim();
+    lines.forEach(l => { l = /^[^A-Za-z0-9]*\S{0,3}[^A-Za-z0-9\s]\S*\s/.test(l) ? clean(l) : l; const m = l.match(TIME_RE); if (m) { if (!name) name = l.slice(0, m.index).replace(/[^\w .'-]+$/g, '').trim(); } else body.push(l); });
+    PC.ocrName = name.slice(0, 32);
+    const txt = body.join(' ').replace(/\s+/g, ' ').trim().slice(0, 600);
+    PC.ocr = txt ? 'done' : 'fail';
+    if (txt && PC.textSrc !== 'user' && !(PC.text || '').trim()) { PC.text = txt; PC.ocrText = txt; PC.textSrc = 'ocr'; }
+  } catch (e) { console.warn('ocr', e); if (PC === me) PC.ocr = 'fail'; }
+  if (PC === me && !PC.done) { const pt = $id('pText'); if (pt && PC.textSrc === 'ocr') pt.value = PC.text; const no = $id('pOcr'); if (no) no.textContent = ocrNoteText(); const wn = $id('pWName'); if (wn && !wn.value && PC.ocrName) wn.value = PC.ocrName; }
+}
 
 async function doPin() {
   keepText(); if (!PC.terr && !PC.newTerr) { PC.setup = 'terr'; renderCard(); HX.toast('Pick a territory first'); return; }
   const c = PC.cap, rew = [], tNew = PC.newTerr && PC.newTerr.id === PC.terr && !TERRS[PC.terr] ? PC.newTerr : null, wNew = PC.newWho && PC.newWho.id === PC.who && !PEOPLE[PC.who] ? PC.newWho : null;
   rew.push(['Faceme pinned', 10]);
-  if (PC.text && PC.text.trim().length > 1) rew.push(['Post text', 10]);
+  if (PC.text && PC.text.trim().length > 1) rew.push(PC.textSrc === 'ocr' && PC.text.trim() === PC.ocrText ? ['Post text (read off the screenshot)', 3] : ['Post text', 10]);
   if (PC.pfp) rew.push(['Their pfp', 5]);
   if (tNew) rew.push(tNew.verified && !tNew.auto ? ['Territory claimed · ' + tNew.name + ' ✓', 50, 1] : tNew.verified ? ['New territory · ' + tNew.name, 15] : ['New territory (unverified)', 5]);
   if (wNew) rew.push(wNew.verified && !wNew.auto ? [wNew.name + ' · verified with User ID ✓', 30, 1] : wNew.verified ? ['New person · ' + wNew.name, 10] : [wNew.name + ' (unverified)', 5]);
