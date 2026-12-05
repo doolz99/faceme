@@ -11,8 +11,8 @@ const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v == nu
 const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
 /* ---------- progression ---------- */
-const LV = [[1, ['intro:dive', 'outro:poop', 'thumb:youtuber']], [2, ['outro:gun']], [3, ['intro:particles']], [4, ['thumb:thisyou']], [5, ['outro:squad']],
-  [6, ['intro:voxels']], [7, ['outro:shred']], [8, ['intro:ascii']], [9, ['outro:stomp']], [10, ['intro:tiles']], [12, ['outro:rocket']], [14, ['intro:cube']]];
+const LV = [[1, ['intro:dive', 'outro:poop', 'thumb:youtuber', 'thumb:thisyou']], [2, ['outro:gun']], [3, ['intro:particles']], [4, ['outro:squad']],
+  [5, ['intro:voxels']], [6, ['outro:shred']], [7, ['intro:ascii']], [8, ['outro:stomp']], [9, ['intro:tiles']], [11, ['outro:rocket']], [13, ['intro:cube']]];
 const NICE = k => { const [a, b] = k.split(':'); return (a === 'thumb' ? 'thumbnail' : a) + ' “' + (b === 'thisyou' ? 'this you?' : b) + '”'; };
 const lvlAt = l => 50 * (l - 1) * l;               // xp needed to reach level l (L2 = 100, L3 = 300, L4 = 600…)
 const levelOf = xp => { let l = 1; while (xp >= lvlAt(l + 1)) l++; return l; };

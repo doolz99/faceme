@@ -206,6 +206,7 @@ button:disabled{cursor:default;opacity:.55}
       </div>
       <div class="evbar" id="evBar">
         <button class="evadd" id="evAdd"><span class="evthumb" id="evThumb" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h7"/></svg></span><span class="evtx"><b id="evT1">Replying to a post?</b><small id="evT2">add a screenshot of it + its link</small></span></button>
+        <button class="evpaste" id="evCap" aria-label="Change the thumbnail text" hidden><b id="evCapT" style="font:15px Anton,Impact,sans-serif;letter-spacing:.5px">THIS YOU?</b><span style="font-size:11px">edit text</span></button>
         <button class="evpaste" id="evPaste" aria-label="Paste a copied screenshot" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h4"/></svg><span>Paste</span></button>
       </div>
       <button class="gbtn green" id="recBtn" aria-label="Start recording" disabled><span class="dot"></span></button>
@@ -1333,10 +1334,12 @@ function setEvUI() {
   if (has) { th.innerHTML = ''; const c = document.createElement('canvas'), k = Math.min(1, 96 / S.ev.cv.width); c.width = Math.max(1, Math.round(S.ev.cv.width * k)); c.height = Math.max(1, Math.round(S.ev.cv.height * k)); c.getContext('2d').drawImage(S.ev.cv, 0, 0, c.width, c.height); th.appendChild(c); }
   else th.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h7"/></svg>';
   $('evT1').textContent = has ? 'Replying to this post' : 'Replying to a post?';
+  $('evCap').hidden = !has; $('evPaste').hidden = has || !(navigator.clipboard && navigator.clipboard.read); $('evCapT').textContent = (S.caption || 'THIS YOU?').slice(0, 14);
   const lk = has ? S.ev.link : '', site = /discord/.test(lk) ? 'Discord' : /(x|twitter)\.com/.test(lk) ? 'X' : /instagram/.test(lk) ? 'Instagram' : '';
   $('evT2').textContent = has ? (lk ? site + ' link ✓ · tap to change' : 'no link, so the server won’t be known · tap to add') : 'add a screenshot of it + its link';
 }
 $('evBtn').addEventListener('click', () => { if (S.recorder) return; if (S.ev && S.ev.src) openEv(S.ev.src); else $('evFile').click(); });
+$('evCap').addEventListener('click', () => $('capBtn').click());
 $('evAdd').addEventListener('click', () => { if (S.recorder) return; if (S.ev && S.ev.src) openEv(S.ev.src); else $('evFile').click(); });
 if (navigator.clipboard && navigator.clipboard.read) $('evPaste').hidden = false;
 $('evPaste').addEventListener('click', async () => {
@@ -1492,7 +1495,7 @@ const TOY = (() => {
 })();
 
 /* ---------- thumbnail caption ---------- */
-function setCapUI() { $('capBtn').classList.toggle('on', !!S.caption); }
+function setCapUI() { $('capBtn').classList.toggle('on', !!S.caption); if ($('evCapT')) $('evCapT').textContent = (S.caption || 'THIS YOU?').slice(0, 14); }
 $('capBtn').addEventListener('click', () => { if (S.recorder) return; $('capIn').value = S.caption || ''; $('capModal').hidden = false; setTimeout(() => $('capIn').focus(), 50); });
 $('capOk').addEventListener('click', () => { S.caption = $('capIn').value.trim().toUpperCase().slice(0, 28); setCapUI(); $('capModal').hidden = true; });
 $('capClear').addEventListener('click', () => { S.caption = ''; setCapUI(); $('capModal').hidden = true; });
@@ -2308,7 +2311,7 @@ $('recBtn').addEventListener('click', async () => {
   S.shyAnim = SHY_ANIMS[Math.random() * SHY_ANIMS.length | 0];
   const t0 = performance.now();
   drawCam(t0, t0 / 1000); takeSnap();
-  S.recLink = S.ev ? S.ev.link : ''; if (S.ev) planEvidence(); S.thumb = S.ev && (!window.FMP || FMP.has('thumb:thisyou')) ? 'thisyou' : pickThumb(); drawThumb(); S.thumbUntil = t0 + THUMB * 1000;
+  S.recLink = S.ev ? S.ev.link : ''; if (S.ev) planEvidence(); S.thumb = S.ev ? 'thisyou' : pickThumb(); drawThumb(); S.thumbUntil = t0 + THUMB * 1000;
   if (await startAnyRecording()) {
     S.avatar = ''; if (S.shy) rollShy(); S.introKind = INTROS.pick(); S.slotted = false; S.introStart = t0 + THUMB * 1000;
     try { INTROS.sound(S.introKind, THUMB); } catch (e) { console.error(e); }
@@ -2672,7 +2675,7 @@ addEventListener('pageshow', e => { if (e.persisted) document.getElementById('do
     if (vis) listen(); else leaveT = setTimeout(() => { if (room) { room.leave(); room = null; heard.clear(); } }, 30000); }, { rootMargin: '400px' }).observe(document.getElementById('doorway'));
   setInterval(show, 2000); })();
 </script>
-<script src="pins.js?b=124"></script>
-<script>const FM_BUILD = 124; document.getElementById('fmVer').textContent = 'build ' + FM_BUILD + (window.FMP ? '' : ' · map failed to load');</script>
+<script src="pins.js?b=125"></script>
+<script>const FM_BUILD = 125; document.getElementById('fmVer').textContent = 'build ' + FM_BUILD + (window.FMP ? '' : ' · map failed to load');</script>
 </body>
 </html>
