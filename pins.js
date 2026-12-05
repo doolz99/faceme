@@ -36,12 +36,12 @@ function snd(kind) {
 }
 
 /* ---------- capture while recording ---------- */
-const FW = 24, FH = 24;
+const FW = 32, FH = 32, VSR = 6000, VMAX = 12;
 let cap = null;
 const fc = document.createElement('canvas'); fc.width = FW; fc.height = FH; const fx = fc.getContext('2d', { willReadFrequently: true });
 FMP.startCapture = ev => {
   FMP.endCapture(true);
-  const c = { t0: performance.now(), frames: [], ts: [], voice: [], vmime: '', shot: null, big: null, full: ev && ev.cv ? ev.cv : null, link: ev ? (ev.link || '') : '' };
+  const c = { t0: performance.now(), frames: [], ts: [], lvs: [], segs: [], voiced: 0, lvNow: 0, shot: null, big: null, full: ev && ev.cv ? ev.cv : null, link: ev ? (ev.link || '') : '' };
   if (ev && ev.cv) {
     const s = ev.cv, k1 = Math.min(1, 200 / s.width), k2 = Math.min(1, 520 / s.width);
     const a = document.createElement('canvas'); a.width = Math.round(s.width * k1); a.height = Math.round(s.height * k1); a.getContext('2d').drawImage(s, 0, 0, a.width, a.height);
@@ -49,46 +49,96 @@ FMP.startCapture = ev => {
     const b = document.createElement('canvas'); b.width = Math.round(s.width * k2); b.height = Math.round(s.height * k2); b.getContext('2d').drawImage(s, 0, 0, b.width, b.height);
     c.big = b;
   }
+  const live = () => { const now = performance.now(); return HX.S.recording && HX.S.introStart && now >= HX.S.introStart + HX.INTRO * 1000 && !HX.S.outroStart; };
   c.iv = setInterval(() => {
-    const now = performance.now();
-    if (!HX.S.recording || !HX.S.introStart || now < HX.S.introStart + HX.INTRO * 1000 || HX.S.outroStart) return;
-    if (c.frames.length >= 240) return;
+    if (!live() || c.frames.length >= 400) return;
     const W = HX.cv.width, CH = HX.cv.height, side = Math.min(W, CH) * 0.78, x = (W - side) / 2, y = Math.max(0, (CH - side) / 2 - CH * 0.04);
     fx.drawImage(HX.cv, x, y, side, side, 0, 0, FW, FH);
     const d = fx.getImageData(0, 0, FW, FH).data, rgb = new Uint8Array(FW * FH * 3);
     for (let i = 0, j = 0; i < d.length; i += 4) { rgb[j++] = d[i]; rgb[j++] = d[i + 1]; rgb[j++] = d[i + 2]; }
-    c.frames.push(rgb); c.ts.push(Math.round((now - c.t0) / 100));
+    c.frames.push(rgb); c.ts.push(Math.round((performance.now() - c.t0) / 100)); c.lvs.push(c.lvNow);
   }, 200);
+  // voice: only keep the stretches where there's sound, downsampled to 6 kHz
   try {
-    const tr = HX.A.dest && HX.A.dest.stream.getAudioTracks()[0];
-    if (tr && window.MediaRecorder) {
-      const types = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'], mt = types.find(t => { try { return MediaRecorder.isTypeSupported(t); } catch (e) { return false; } });
-      const r = new MediaRecorder(new MediaStream([tr]), mt ? { mimeType: mt, audioBitsPerSecond: 12000 } : { audioBitsPerSecond: 12000 });
-      c.vmime = (r.mimeType || mt || 'audio/webm').split(';')[0];
-      r.ondataavailable = e => { if (e.data && e.data.size) c.voice.push(e.data); };
-      r.start(1000); c.rec = r;
+    const ac = HX.A.ac, tr = HX.A.dest && HX.A.dest.stream.getAudioTracks()[0];
+    if (ac && tr) {
+      const src = ac.createMediaStreamSource(new MediaStream([tr])), sp = ac.createScriptProcessor(2048, 1, 1), z = ac.createGain(); z.gain.value = 0;
+      src.connect(sp); sp.connect(z); z.connect(ac.destination);
+      const acT0 = ac.currentTime, sr = ac.sampleRate; let floor = 0.01, hang = 0, prev = null, open = null;
+      sp.onaudioprocess = e => {
+        const inp = e.inputBuffer.getChannelData(0); let sum = 0; for (let i = 0; i < inp.length; i++) sum += inp[i] * inp[i];
+        const rms = Math.sqrt(sum / inp.length); c.lvNow = rms;
+        const tt = (e.playbackTime || ac.currentTime) - acT0, n = Math.floor(inp.length * VSR / sr), ds = new Float32Array(n), r = sr / VSR;
+        for (let i = 0; i < n; i++) { let a = 0, k = 0; for (let j = Math.floor(i * r); j < Math.floor((i + 1) * r) && j < inp.length; j++) { a += inp[j]; k++; } ds[i] = k ? a / k : 0; }
+        floor = rms < floor ? floor * 0.8 + rms * 0.2 : floor * 0.995 + rms * 0.005;
+        const on = live() && rms > Math.max(0.01, floor * 2.6);
+        if (on) hang = 6; else if (hang > 0) hang--;
+        if ((on || hang > 0) && live() && c.voiced < VMAX) {
+          if (!open) { open = { t: prev ? prev.t : tt, parts: prev ? [prev.d] : [] }; c.segs.push(open); }
+          open.parts.push(ds); c.voiced += ds.length / VSR;
+        } else open = null;
+        prev = { t: tt, d: ds };
+      };
+      c.audio = { src, sp, z };
     }
   } catch (e) { console.warn('voice capture off', e); }
   cap = c;
 };
 FMP.endCapture = drop => {
   if (!cap) return; clearInterval(cap.iv); cap.dur = (performance.now() - cap.t0) / 1000;
-  try { if (cap.rec && cap.rec.state !== 'inactive') cap.rec.stop(); } catch (e) {}
+  if (cap.audio) { try { cap.audio.sp.onaudioprocess = null; cap.audio.src.disconnect(); cap.audio.sp.disconnect(); cap.audio.z.disconnect(); } catch (e) {} cap.audio = null; }
   if (drop) cap = null;
 };
 
-function packFrames(frames, ts) {
+/* IMA ADPCM, 4 bits a sample */
+const IMA_STEP = [7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
+const IMA_IDX = [-1,-1,-1,-1,2,4,6,8,-1,-1,-1,-1,2,4,6,8];
+function adpcmEnc(f32) {
+  const out = new Uint8Array(Math.ceil(f32.length / 2)); let pred = 0, idx = 0, peak = 0;
+  for (let i = 0; i < f32.length; i++) peak = Math.max(peak, Math.abs(f32[i]));
+  const g = peak > 0 ? Math.min(8, 0.9 / peak) : 1;   // normalise quiet voices
+  for (let i = 0; i < f32.length; i++) {
+    const s = Math.max(-32768, Math.min(32767, Math.round(f32[i] * g * 32767))), step = IMA_STEP[idx]; let diff = s - pred, code = 0;
+    if (diff < 0) { code = 8; diff = -diff; }
+    let dq = step >> 3; if (diff >= step) { code |= 4; diff -= step; dq += step; } if (diff >= step >> 1) { code |= 2; diff -= step >> 1; dq += step >> 1; } if (diff >= step >> 2) { code |= 1; dq += step >> 2; }
+    pred = Math.max(-32768, Math.min(32767, pred + (code & 8 ? -dq : dq))); idx = Math.max(0, Math.min(88, idx + IMA_IDX[code]));
+    out[i >> 1] |= (i & 1) ? code << 4 : code;
+  }
+  return out;
+}
+function adpcmDec(u8, n) {
+  const out = new Float32Array(n); let pred = 0, idx = 0;
+  for (let i = 0; i < n; i++) {
+    const code = (i & 1) ? u8[i >> 1] >> 4 : u8[i >> 1] & 15, step = IMA_STEP[idx]; let dq = step >> 3;
+    if (code & 4) dq += step; if (code & 2) dq += step >> 1; if (code & 1) dq += step >> 2;
+    pred = Math.max(-32768, Math.min(32767, pred + (code & 8 ? -dq : dq))); idx = Math.max(0, Math.min(88, idx + IMA_IDX[code])); out[i] = pred / 32768;
+  }
+  return out;
+}
+// squash the voiced stretches together (short gaps between) and move the transcript's word times onto the new timeline
+function packVoice(c, words) {
+  const segs = c.segs.filter(s => s.parts.length).map(s => { const n = s.parts.reduce((a, p) => a + p.length, 0), d = new Float32Array(n); let o = 0; s.parts.forEach(p => { d.set(p, o); o += p.length; }); return { t0: s.t, t1: s.t + n / VSR, d }; });
+  if (!segs.length) return { voice: null, words: words.map(w => [w.text, Math.round(w.ws * 100) / 100, Math.round(w.we * 100) / 100]), dur: c.dur || 0 };
+  const GAP = 0.22; let at = 0; segs.forEach(s => { s.n0 = at; at += s.t1 - s.t0 + GAP; });
+  const total = Math.round((at - GAP) * VSR), all = new Float32Array(total);
+  segs.forEach(s => all.set(s.d.subarray(0, Math.max(0, Math.min(s.d.length, total - Math.round(s.n0 * VSR)))), Math.round(s.n0 * VSR)));
+  const map = t => { for (const s of segs) if (t >= s.t0 - 0.15 && t <= s.t1 + 0.15) return s.n0 + Math.max(0, Math.min(s.t1 - s.t0, t - s.t0)); const nx = segs.find(s => s.t0 > t); return nx ? nx.n0 : at - GAP; };
+  const ws = words.map(w => { const a = map(w.ws), b = Math.max(a + 0.12, map(w.we)); return [w.text, Math.round(a * 100) / 100, Math.round(b * 100) / 100]; });
+  return { voice: { sr: VSR, n: total, a: b64e(adpcmEnc(all)) }, words: ws, dur: Math.round((at - GAP) * 10) / 10 };
+}
+
+// three face frames: mouth closed (quietest), half (middle), open (loudest)
+function packFrames(frames, ts, lvs) {
   if (!frames.length) return null;
-  let idx = frames.map((_, i) => i);
-  const MAXF = 60;
-  if (idx.length > MAXF) idx = Array.from({ length: MAXF }, (_, i) => Math.round(i * (frames.length - 1) / (MAXF - 1)));
+  const order = frames.map((_, i) => i).sort((a, b) => (lvs[a] || 0) - (lvs[b] || 0));
+  const idx = [order[0], order[Math.floor(order.length / 2)], order[order.length - 1]];
   const counts = new Map();
   idx.forEach(i => { const f = frames[i]; for (let p = 0; p < f.length; p += 3) { const k = (f[p] >> 4) << 8 | (f[p + 1] >> 4) << 4 | (f[p + 2] >> 4); const o = counts.get(k); if (o) { o.n++; o.r += f[p]; o.g += f[p + 1]; o.b += f[p + 2]; } else counts.set(k, { n: 1, r: f[p], g: f[p + 1], b: f[p + 2] }); } });
   const pal = [...counts.values()].sort((a, b) => b.n - a.n).slice(0, 16).map(o => [o.r / o.n | 0, o.g / o.n | 0, o.b / o.n | 0]);
   const near = (r, g, b) => { let bi = 0, bd = 1e9; for (let i = 0; i < pal.length; i++) { const p = pal[i], d = (p[0] - r) ** 2 + (p[1] - g) ** 2 + (p[2] - b) ** 2; if (d < bd) { bd = d; bi = i; } } return bi; };
-  const n = FW * FH, out = new Uint8Array(idx.length * n / 2), memo = new Map();
-  idx.forEach((fi, k) => { const f = frames[fi]; for (let p = 0; p < n; p++) { const r = f[p * 3], g = f[p * 3 + 1], b = f[p * 3 + 2], key = r << 16 | g << 8 | b; let c = memo.get(key); if (c === undefined) { c = near(r, g, b); memo.set(key, c); } const o = k * n / 2 + (p >> 1); out[o] |= (p & 1) ? c << 4 : c; } });
-  return { w: FW, h: FH, pal: pal.map(p => '#' + p.map(v => v.toString(16).padStart(2, '0')).join('')).join(''), px: b64e(out), ts: idx.map(i => ts[i]) };
+  const n = FW * FH, out = new Uint8Array(idx.length * n / 2);
+  idx.forEach((fi, k) => { const f = frames[fi]; for (let p = 0; p < n; p++) { const c = near(f[p * 3], f[p * 3 + 1], f[p * 3 + 2]); out[k * n / 2 + (p >> 1)] |= (p & 1) ? c << 4 : c; } });
+  return { w: FW, h: FH, pal: pal.map(p => '#' + p.map(v => v.toString(16).padStart(2, '0')).join('')).join(''), px: b64e(out), ts: [0, 1, 2], k: 3 };
 }
 const frameCache = new WeakMap();
 function frameCanvas(fr, i) {
@@ -144,6 +194,7 @@ const pubPerson = p => send([['d', 'fmperson:' + p.id], ['t', 'faceme-person']],
 const pubProgress = () => send([['d', 'faceme-progress'], ['t', 'faceme-progress']], JSON.stringify({ xp: XP })).catch(() => 0);
 async function pubPin(pin) {
   let body = { ...pin }, enc = await gz(JSON.stringify(body));
+  while (enc.length > 60000 && body.voice && body.voice.n > 6000) { const n = Math.floor(body.voice.n * 0.7); body.voice = { ...body.voice, n, a: b64e(b64d(body.voice.a).slice(0, Math.ceil(n / 2))) }; enc = await gz(JSON.stringify(body)); }
   if (enc.length > 60000 && body.voice) { delete body.voice; delete body.vmime; enc = await gz(JSON.stringify(body)); }
   while (enc.length > 60000 && body.frames && body.frames.ts.length > 8) { body.frames = thinFrames(body.frames); enc = await gz(JSON.stringify(body)); }
   return send([['d', 'fmpin:' + pin.id], ['t', 'faceme-pin'], ['terr', pin.terr || '']], enc).catch(() => 0);
@@ -241,7 +292,6 @@ css.textContent = `
 .rp .ctl{display:flex;gap:8px;align-items:center}
 .rp .ctl button{flex:none;height:36px;padding:0 16px;border-radius:18px;border:1px solid #3f8a1e;background:linear-gradient(#b6ec8a,#6cc93a 50%,#55b829 51%,#78d145);color:#fff;font:700 13px "Trebuchet MS",sans-serif}
 .rp .ctl small{font-size:11px;color:#8fa6c4}
-.rp .ptxt{font-size:12px;color:#dbdee1;background:#313338;border-radius:8px;padding:8px}
 .prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e1ecf5}
 .prow .pf{flex:none;width:36px;height:36px;border-radius:6px;background:#c9dcec center/cover;border:2px solid #d3e3f0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700}
 .prow .pn{flex:1;display:flex;flex-direction:column;gap:2px;font-size:14px;font-weight:700}.prow .pn small{font-size:11px;font-weight:400;color:#5a6b7b}
@@ -431,10 +481,10 @@ async function doPin() {
   if (PC.who && PEOPLE[PC.who]) { PEOPLE[PC.who].used = now; if (PC.pfp) PEOPLE[PC.who].pfp = PC.pfp; pubPerson(PEOPLE[PC.who]); }
   saveReg();
   // build the pin
-  const voice = c.voice.length ? new Blob(c.voice, { type: c.vmime || 'audio/webm' }) : null;
-  const pin = { v: 1, id: rid(), t: now, terr: PC.terr, who: PC.who || '', link: c.link || '', text: (PC.text || '').trim().slice(0, 600), shot: c.shot || '', pfp: PC.pfp || '',
-    dur: Math.round((c.dur || 0) * 10) / 10, words: PC.words.map(w => [w.text, Math.round(w.ws * 100) / 100, Math.round(w.we * 100) / 100]), frames: packFrames(c.frames, c.ts) };
-  if (voice && voice.size < 60000) { pin.voice = await blobB64(voice); pin.vmime = voice.type; }
+  const vp = packVoice(c, PC.words);
+  const pin = { v: 2, id: rid(), t: now, terr: PC.terr, who: PC.who || '', link: c.link || '', text: (PC.text || '').trim().slice(0, 600), shot: c.shot || '', pfp: PC.pfp || '',
+    dur: vp.dur, words: vp.words, frames: packFrames(c.frames, c.ts, c.lvs) };
+  if (vp.voice) { pin.voice = vp.voice; pin.vmime = 'adpcm'; }
   PINS.push(pin); db.put(pin).catch(() => {});
   PC.done = true;
   showRewards(rew);
@@ -503,27 +553,52 @@ function renderMap() {
   $id('tEmpty').hidden = !!PINS.length; cvs.hidden = !PINS.length; $id('tLeg').hidden = !PINS.length;
   renderPeople();
   if (!PINS.length) { layout = null; return; }
-  const W = cvs.clientWidth || 340, H = Math.max(170, Math.min(460, 120 + PINS.length * 26)), dpr = Math.min(2, devicePixelRatio || 1);
+  const W = cvs.clientWidth || 340, H = Math.max(230, Math.min(440, 190 + byT.size * 40 + PINS.length * 8)), dpr = Math.min(2, devicePixelRatio || 1);
   cvs.width = W * dpr; cvs.height = H * dpr; cvs.style.height = H + 'px';
-  const x = cvs.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.fillStyle = '#dce9f4'; x.fillRect(0, 0, W, H);
+  const x = cvs.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  x.fillStyle = '#dce9f4'; x.fillRect(0, 0, W, H);
+  // territories as polygons that fit together like a map (weighted Voronoi over seeds spread by a treemap)
   const items = [...byT.entries()].map(([id, ps]) => ({ id, ps, v: ps.length + 1 })).sort((p, q) => q.v - p.v);
-  const rects = squarify(items, 3, 3, W - 6, H - 6); layout = { pins: [] };
-  rects.forEach(r => {
-    const t = TERRS[r.it.id] || { name: 'somewhere', verified: false }, hue = hueOf(r.it.id), pad = 3;
-    x.save(); x.beginPath(); x.roundRect ? x.roundRect(r.x + pad, r.y + pad, r.w - pad * 2, r.h - pad * 2, 10) : x.rect(r.x + pad, r.y + pad, r.w - pad * 2, r.h - pad * 2);
-    x.fillStyle = `hsl(${hue},60%,95%)`; x.fill(); x.lineWidth = 2; x.strokeStyle = t.verified ? `hsl(${hue},40%,60%)` : '#c9a46a'; if (!t.verified) x.setLineDash([6, 4]); x.stroke(); x.restore();
-    const ic = getImg(t.icon), lx = r.x + 10, ly = r.y + 10;
-    x.save(); x.beginPath(); x.arc(lx + 9, ly + 9, 9, 0, 7); x.clip(); if (ic) x.drawImage(ic, lx, ly, 18, 18); else { x.fillStyle = `hsl(${hue},45%,52%)`; x.fillRect(lx, ly, 18, 18); x.fillStyle = '#fff'; x.font = 'bold 10px Trebuchet MS'; x.textAlign = 'center'; x.fillText(t.site === 'x' ? 'X' : (t.name || '?').replace(/^@/, '')[0].toUpperCase(), lx + 9, ly + 13); } x.restore();
-    x.fillStyle = '#2b3a48'; x.font = 'bold 12px Trebuchet MS'; x.textAlign = 'left'; const label = (t.name || '') + (t.verified ? ' ✓' : ''); x.fillText(fit(x, label, r.w - 40), lx + 24, ly + 13);
-    // pins grid
-    const pw = 46, ph = 32, gap = 14, cols = Math.max(1, Math.floor((r.w - 16) / (pw + gap))), x0 = r.x + 10, y0 = r.y + 34;
-    r.it.ps.forEach((p, i) => {
-      const cx = x0 + (i % cols) * (pw + gap) + (i % 2) * 2, cy = y0 + Math.floor(i / cols) * (ph + gap) + ((i * 7) % 5);
-      if (cy + ph > r.y + r.h - 4) return;
-      x.fillStyle = '#313338'; x.fillRect(cx, cy, pw, ph); const sh = getImg(p.shot); if (sh) { const k = Math.max(pw / sh.width, ph / sh.height); x.save(); x.beginPath(); x.rect(cx, cy, pw, ph); x.clip(); x.drawImage(sh, cx, cy, sh.width * k, sh.height * k); x.restore(); }
-      x.strokeStyle = sel === p.id ? '#f5a623' : '#fff'; x.lineWidth = 2; x.strokeRect(cx, cy, pw, ph);
-      if (p.frames && frameCount(p.frames)) { x.imageSmoothingEnabled = false; x.drawImage(frameCanvas(p.frames, 0), cx + pw - 10, cy + ph - 10, 20, 20); x.imageSmoothingEnabled = true; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.strokeRect(cx + pw - 10, cy + ph - 10, 20, 20); }
-      layout.pins.push({ x: cx, y: cy, w: pw, h: ph, pin: p });
+  const rects = squarify(items, 0, 0, W, H);
+  const seeds = rects.map(r => { const h = hueOf(r.it.id); return { id: r.it.id, ps: r.it.ps, x: r.x + r.w / 2 + ((h % 23) - 11) * 0.06 * r.w, y: r.y + r.h / 2 + ((h % 19) - 9) * 0.06 * r.h, w: Math.sqrt(r.it.v) }; });
+  const clip = (poly, nx, ny, c) => { const out = []; for (let i = 0; i < poly.length; i++) { const P = poly[i], Q = poly[(i + 1) % poly.length], dp = P[0] * nx + P[1] * ny - c, dq = Q[0] * nx + Q[1] * ny - c; if (dp <= 0) out.push(P); if ((dp < 0) !== (dq < 0)) { const t = dp / (dp - dq); out.push([P[0] + (Q[0] - P[0]) * t, P[1] + (Q[1] - P[1]) * t]); } } return out; };
+  const polys = seeds.map((a, i) => {
+    const cw = Math.min(W, H) * 0.16; let poly = [[8 + cw, 6], [W * 0.55, 10], [W - 8 - cw * 0.6, 5], [W - 6, 8 + cw], [W - 10, H * 0.6], [W - 6 - cw, H - 6], [W * 0.4, H - 10], [8 + cw * 0.7, H - 6], [6, H - 8 - cw], [10, H * 0.42], [6, 8 + cw * 0.8]];
+    seeds.forEach((b, j) => { if (i === j) return; const t = a.w / (a.w + b.w), mx = a.x + (b.x - a.x) * t, my = a.y + (b.y - a.y) * t, nx = b.x - a.x, ny = b.y - a.y; poly = clip(poly, nx, ny, mx * nx + my * ny); });
+    // break each edge into a few kinked segments; the kink depends only on where the point is, so neighbours share the same wobbly border
+    const jit = (px, py) => { const h = hueOf(Math.round(px / 3) + ',' + Math.round(py / 3)); return [((h % 11) - 5) * 1.6, (((h / 11 | 0) % 11) - 5) * 1.6]; };
+    const wob = []; poly.forEach((P, k) => { const Q = poly[(k + 1) % poly.length]; wob.push(P); const L = Math.hypot(Q[0] - P[0], Q[1] - P[1]), n = Math.max(1, Math.min(4, Math.round(L / 45))); for (let m = 1; m < n; m++) { const bx = P[0] + (Q[0] - P[0]) * m / n, by = P[1] + (Q[1] - P[1]) * m / n, [jx, jy] = jit(bx, by); wob.push([bx + jx, by + jy]); } });
+    let cx = 0, cy = 0; wob.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= wob.length || 1; cy /= wob.length || 1;
+    // pull every point in a little so there's a gap between neighbours
+    return { cx, cy, pts: wob.map(([px, py]) => { const dx = px - cx, dy = py - cy, d = Math.hypot(dx, dy) || 1; return [px - dx / d * 4, py - dy / d * 4]; }) };
+  });
+  const inPoly = (pts, px, py) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) c = !c; } return c; };
+  layout = { pins: [] };
+  seeds.forEach((sd, i) => {
+    const pg = polys[i]; if (pg.pts.length < 3) return;
+    const t = TERRS[sd.id] || { name: 'somewhere', verified: false }, hue = hueOf(sd.id);
+    x.save(); x.beginPath(); pg.pts.forEach(([px, py], k) => k ? x.lineTo(px, py) : x.moveTo(px, py)); x.closePath();
+    x.fillStyle = `hsl(${hue},55%,94%)`; x.fill(); x.lineJoin = 'round'; x.lineWidth = 2; x.strokeStyle = t.verified ? `hsl(${hue},35%,60%)` : '#c9a46a'; if (!t.verified) x.setLineDash([6, 4]); x.stroke(); x.restore();
+    // label (icon + name) near the top of the region
+    let top = Infinity; pg.pts.forEach(p => { if (p[1] < top) top = p[1]; });
+    const ly = Math.max(top + 18, Math.min(pg.cy - 30, top + 22));
+    x.font = 'bold 12px "Trebuchet MS", sans-serif'; const label = fit(x, (t.name || '') + (t.verified ? ' ✓' : ''), 150), lw = x.measureText(label).width, lx = pg.cx - (lw + 22) / 2;
+    const ic = getImg(t.icon); x.save(); x.beginPath(); x.arc(lx + 8, ly, 8, 0, 7); x.clip(); if (ic) x.drawImage(ic, lx, ly - 8, 16, 16); else { x.fillStyle = `hsl(${hue},45%,52%)`; x.fillRect(lx, ly - 8, 16, 16); } x.restore();
+    x.fillStyle = '#2b3a48'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(label, lx + 20, ly); x.textBaseline = 'alphabetic';
+    // pins spiral out from the middle of the region, staying inside it
+    const pw = 42, ph = 29, placed = [];
+    sd.ps.forEach((p, k) => {
+      let px = 0, py = 0, ok = false;
+      for (let r = 0, a = k * 2.4; r < 170 && !ok; r += 3, a += 0.7) {
+        px = pg.cx + Math.cos(a) * r - pw / 2; py = pg.cy - ph / 2 + 8 + Math.sin(a) * r * 0.7;
+        ok = [[px - 2, py - 2], [px + pw + 2, py - 2], [px - 2, py + ph + 4], [px + pw + 2, py + ph + 4]].every(([qx, qy]) => inPoly(pg.pts, qx, qy))
+          && placed.every(q => Math.abs(q[0] - px) > pw + 8 || Math.abs(q[1] - py) > ph + 8) && !(py < ly + 10 && py + ph > ly - 10 && px + pw > lx && px < lx + lw + 22);
+      }
+      if (!ok) return; placed.push([px, py]);
+      x.fillStyle = '#313338'; x.fillRect(px, py, pw, ph); const sh = getImg(p.shot); if (sh) { const k2 = Math.max(pw / sh.width, ph / sh.height); x.save(); x.beginPath(); x.rect(px, py, pw, ph); x.clip(); x.drawImage(sh, px, py, sh.width * k2, sh.height * k2); x.restore(); }
+      x.strokeStyle = sel === p.id ? '#f5a623' : '#fff'; x.lineWidth = 2; x.strokeRect(px, py, pw, ph);
+      if (p.frames && frameCount(p.frames)) { x.imageSmoothingEnabled = false; x.drawImage(frameCanvas(p.frames, 0), px + pw - 9, py + ph - 9, 18, 18); x.imageSmoothingEnabled = true; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.strokeRect(px + pw - 9, py + ph - 9, 18, 18); }
+      layout.pins.push({ x: px, y: py, w: pw, h: ph, pin: p });
     });
   });
   // recurring people lines
@@ -549,44 +624,57 @@ function renderPeople() {
 }
 
 /* ---------- replay ---------- */
-function stopPlay() { if (!play) return; cancelAnimationFrame(play.raf); clearTimeout(play.to); if (play.au) { try { play.au.pause(); } catch (e) {} URL.revokeObjectURL(play.url); } play = null; }
+function stopPlay() { if (!play) return; cancelAnimationFrame(play.raf); clearTimeout(play.to); if (play.au) { try { play.au.pause(); } catch (e) {} URL.revokeObjectURL(play.url); } if (play.bs) { try { play.bs.stop(); } catch (e) {} } play = null; }
 function openPin(p) {
   stopPlay(); sel = p.id; renderMap();
   const rp = $id('tRp'), t = TERRS[p.terr] || { name: 'somewhere' }, who = PEOPLE[p.who];
   rp.hidden = false;
-  rp.innerHTML = `<div class="rh">${iconHTML(t, t.site === 'x' ? 'sq' : '').replace('class="fmic', 'class="fmic')}<b>${escH(t.name)}</b>${badge(t)}<span style="color:#8fa6c4">· ${agoS(p.t)}${who ? ' · to ' + escH(who.name) : ''}</span></div>
-    <div class="stage" id="rpStage">${p.shot ? `<img class="post" src="${escH(p.shot)}" alt="Their post (screenshot)">` : '<div class="post none">no screenshot on this one</div>'}<canvas class="head" id="rpHead" width="24" height="24"></canvas><div class="bub" id="rpBub" hidden></div></div>
-    ${p.text ? `<div class="ptxt">“${escH(p.text)}”</div>` : ''}
-    <div class="ctl"><button id="rpPlay">▶ replay</button><small>${p.voice ? 'your voice' : 'no voice kept'} · ${frameCount(p.frames)} frames${p.link ? ` · <a href="${escH(p.link)}" target="_blank" rel="noopener" style="color:#8fa6c4">open post</a>` : ''}</small></div>`;
+  rp.innerHTML = `<div class="rh">${iconHTML(t, t.site === 'x' ? 'sq' : '')}<b>${escH(t.name)}</b>${badge(t)}<span style="color:#8fa6c4">· ${agoS(p.t)}${who ? ' · to ' + escH(who.name) : ''}</span></div>
+    <div class="stage" id="rpStage">${p.shot ? `<img class="post" src="${escH(p.shot)}" alt="Their post (screenshot)">` : (p.text ? `<div class="post none" style="padding:10px;height:auto;justify-content:flex-start">“${escH(p.text)}”</div>` : '<div class="post none">no screenshot on this one</div>')}<canvas class="head" id="rpHead" width="32" height="32"></canvas><div class="bub" id="rpBub" hidden></div></div>
+    <div class="ctl"><button id="rpPlay">▶ replay</button><small>${p.voice ? 'your voice' : 'no voice kept'}${p.link ? ` · <a href="${escH(p.link)}" target="_blank" rel="noopener" style="color:#8fa6c4">open post</a>` : ''}</small></div>`;
   $id('rpPlay').onclick = () => runPin(p);
   setTimeout(() => runPin(p), 60);
   rp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
+// face frame for mouth state: 0 closed, 1 half, 2 open (old pins with many frames map onto three of them)
+function mouthFrame(fr, m) { const n = frameCount(fr); if (!n) return -1; if (fr.k === 3 || n === 3) return m; return [0, Math.floor(n / 3), Math.floor(n * 2 / 3)][m]; }
 function runPin(p) {
   stopPlay();
   const st = $id('rpStage'), hd = $id('rpHead'), bub = $id('rpBub'); if (!st || !hd) return;
   const W = st.clientWidth, postEl = st.querySelector('.post'), ph = postEl ? postEl.offsetHeight : 90;
-  const restX = 8, restY = Math.min(ph - 30, 140);
-  hd.style.transition = 'none'; hd.style.left = (W - 80) + 'px'; hd.style.top = '150px'; bub.hidden = true; bub.textContent = '';
+  const restX = 8, restY = Math.max(20, Math.min(ph - 24, 150));
+  const fw = p.frames ? p.frames.w : 32; hd.width = fw; hd.height = p.frames ? p.frames.h : 32;
+  hd.style.transition = 'none'; hd.style.left = (W - 80) + 'px'; hd.style.top = (restY + 40) + 'px'; bub.hidden = true; bub.textContent = '';
   const hx = hd.getContext('2d'); hx.imageSmoothingEnabled = false;
-  const draw = i => { if (p.frames && frameCount(p.frames)) { hx.clearRect(0, 0, 24, 24); hx.drawImage(frameCanvas(p.frames, i), 0, 0); } else { hx.fillStyle = '#555'; hx.fillRect(0, 0, 24, 24); } };
+  let lastM = -1;
+  const draw = m => { if (m === lastM) return; lastM = m; const i = p.frames ? mouthFrame(p.frames, m) : -1; if (i >= 0) { hx.clearRect(0, 0, hd.width, hd.height); hx.drawImage(frameCanvas(p.frames, i), 0, 0); } else { hx.fillStyle = '#555'; hx.fillRect(0, 0, hd.width, hd.height); } };
   draw(0);
   requestAnimationFrame(() => { hd.style.transition = ''; hd.style.left = restX + 'px'; hd.style.top = restY + 'px'; });
-  st.style.minHeight = (restY + 86) + 'px';
-  play = { };
+  st.style.minHeight = (restY + 90) + 'px';
+  play = {};
   play.to = setTimeout(() => {
     bub.hidden = false; bub.style.left = (restX + 90) + 'px'; bub.style.top = (restY + 4) + 'px'; bub.style.right = '0';
-    let au = null;
-    if (p.voice) { try { const bin = b64d(p.voice); play.url = URL.createObjectURL(new Blob([bin], { type: p.vmime || 'audio/webm' })); au = new Audio(play.url); play.au = au; au.play().catch(() => {}); } catch (e) {} }
-    const t0 = performance.now(), dur = p.dur || ((p.words.length ? p.words[p.words.length - 1][2] : 3) + 0.5), ts = p.frames ? p.frames.ts.map(v => v / 10) : [];
-    const words = p.words || [];
+    let clock = null;
+    if (p.voice && p.vmime === 'adpcm') {
+      try { HX.ensureAudio(); const ac = HX.A.ac; if (ac.state === 'suspended') ac.resume(); const f = adpcmDec(b64d(p.voice.a), p.voice.n), buf = ac.createBuffer(1, f.length, p.voice.sr); buf.copyToChannel(f, 0);
+        const bs = ac.createBufferSource(); bs.buffer = buf; bs.connect(ac.destination); const t0 = ac.currentTime + 0.05; bs.start(t0); play.bs = bs; clock = () => ac.currentTime - t0; } catch (e) { console.warn(e); }
+    } else if (p.voice) {
+      try { play.url = URL.createObjectURL(new Blob([b64d(p.voice)], { type: p.vmime || 'audio/webm' })); const au = new Audio(play.url); play.au = au; au.play().catch(() => {}); clock = () => au.currentTime; } catch (e) {}
+    }
+    const t0 = performance.now(); if (!clock) clock = () => (performance.now() - t0) / 1000;
+    const words = p.words || [], end = Math.max(p.dur || 0, words.length ? words[words.length - 1][2] : 0);
+    // typewriter: each word types out over its own time; the mouth flips half/open on every new letter, shuts between words
     const tick = () => {
       if (!play) return;
-      const t = au && !au.paused && au.currentTime > 0 ? au.currentTime : (performance.now() - t0) / 1000;
-      if (ts.length) { let i = 0; while (i + 1 < ts.length && ts[i + 1] <= t) i++; draw(t > ts[ts.length - 1] + 0.4 ? 0 : i); }
-      const said = words.filter(w => w[1] <= t).map(w => w[0]).join(' ');
-      bub.textContent = said ? said.split(' ').slice(-22).join(' ') : (words.length ? '…' : '(no transcript)');
-      if (t < dur + 0.3 && (!au || !au.ended || t < dur)) play.raf = requestAnimationFrame(tick); else { draw(0); }
+      const t = clock(); let txt = '', typing = false;
+      for (const [w, a, b] of words) {
+        if (t < a) break;
+        if (t >= b) { txt += (txt ? ' ' : '') + w; continue; }
+        const k = Math.max(1, Math.ceil((t - a) / Math.max(0.05, b - a) * w.length)); txt += (txt ? ' ' : '') + w.slice(0, k); typing = true; break;
+      }
+      bub.textContent = words.length ? (txt || '…') : '(no transcript)';
+      draw(typing ? (txt.length % 2 ? 2 : 1) : 0);
+      if (t < end + 0.4) play.raf = requestAnimationFrame(tick); else draw(0);
     };
     tick();
   }, 650);
@@ -595,5 +683,5 @@ function runPin(p) {
 /* ---------- boot ---------- */
 function boot() { mountSection(); pinsReady.then(() => { renderMap(); setTimeout(() => pullMine().catch(() => {}), 1500); }); }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
-FMP._debug = { get pins() { return PINS; }, get terrs() { return TERRS; }, get people() { return PEOPLE; }, setXP(v) { XP = v; ls.set('faceme.xp', XP); renderMap(); }, packFrames, parseLink };
+FMP._debug = { get layout() { return layout; }, get pins() { return PINS; }, get terrs() { return TERRS; }, get people() { return PEOPLE; }, setXP(v) { XP = v; ls.set('faceme.xp', XP); renderMap(); }, packFrames, parseLink };
 })();
