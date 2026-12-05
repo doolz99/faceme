@@ -295,7 +295,7 @@ css.textContent = `
 .zm{position:absolute;border:2px solid;border-radius:12px;overflow:hidden;transition:left .35s ease,top .35s ease,width .35s ease,height .35s ease;box-shadow:0 4px 14px rgba(0,30,60,.25);cursor:pointer;-webkit-tap-highlight-color:transparent}
 .zm .zin{position:absolute;inset:0;padding:10px;display:flex;flex-direction:column;gap:8px;opacity:0;transition:opacity .2s .2s}
 .zm.open .zin{opacity:1}
-.zh{display:flex;align-items:center;gap:6px;font-size:13px;color:#2b3a48;min-width:0}.zh .zmeta{color:#5a6b7b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}.zh b{white-space:nowrap}
+.zh{display:flex;align-items:center;gap:6px;font-size:13px;color:#2b3a48;min-width:0}.zh .zmeta{color:#5a6b7b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}.zh b{white-space:nowrap}.zjoin{flex:none;height:30px;padding:0 12px;border-radius:15px;background:#5865f2;color:#fff!important;font-weight:700;font-size:13px;display:flex;align-items:center;text-decoration:none}
 .zh .fmic{width:20px;height:20px;font-size:10px}
 .zx{flex:none;width:36px;height:36px;border-radius:18px;border:1px solid #b9cbdc;background:#fff;color:#2b3a48;font-size:16px;font-weight:700}
 .zshot{flex:1;min-height:0;display:flex;filter:drop-shadow(0 2px 6px rgba(0,0,0,.25));align-items:center;justify-content:center}
@@ -537,7 +537,7 @@ function mountSection() {
     <details><summary style="font-size:13px;font-weight:700;color:#2a6aa6;cursor:pointer">Unlocks</summary><div class="ulist" id="tUl" style="margin-top:8px"></div></details>
   </div>`;
   main.after(sec);
-  $id('tMap').addEventListener('click', e => { if (!layout) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const hit = layout.pins.find(p => x >= p.x - 4 && x <= p.x + p.w + 10 && y >= p.y - 4 && y <= p.y + p.h + 10); if (hit) openPin(hit.pin, hit); });
+  $id('tMap').addEventListener('click', e => { if (!layout) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const lk = (layout.links || []).find(q => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); if (lk) { window.open(lk.url, '_blank', 'noopener'); return; } const hit = layout.pins.find(p => x >= p.x - 4 && x <= p.x + p.w + 10 && y >= p.y - 4 && y <= p.y + p.h + 10); if (hit) openPin(hit.pin, hit); });
   addEventListener('resize', () => { clearTimeout(mountSection.rt); mountSection.rt = setTimeout(renderMap, 150); });
 }
 const imgCache = new Map();
@@ -573,7 +573,7 @@ function renderMap() {
   // territories as polygons that fit together like a map (weighted Voronoi over seeds spread by a treemap)
   const items = [...byT.entries()].map(([id, ps]) => ({ id, ps, v: ps.length + 1 })).sort((p, q) => q.v - p.v);
   const rects = squarify(items, 0, 0, W, H);
-  const seeds = rects.map(r => { const h = hueOf(r.it.id); return { id: r.it.id, ps: r.it.ps, x: r.x + r.w / 2 + ((h % 23) - 11) * 0.06 * r.w, y: r.y + r.h / 2 + ((h % 19) - 9) * 0.06 * r.h, w: Math.sqrt(r.it.v) }; });
+  const seeds = rects.map(r => { const h = hueOf(r.it.id); return { id: r.it.id, ps: r.it.ps, x: r.x + r.w / 2 + ((h % 23) - 11) * 0.012 * r.w, y: r.y + r.h / 2 + ((h % 19) - 9) * 0.012 * r.h, w: Math.sqrt(r.it.v) }; });
   const clip = (poly, nx, ny, c) => { const out = []; for (let i = 0; i < poly.length; i++) { const P = poly[i], Q = poly[(i + 1) % poly.length], dp = P[0] * nx + P[1] * ny - c, dq = Q[0] * nx + Q[1] * ny - c; if (dp <= 0) out.push(P); if ((dp < 0) !== (dq < 0)) { const t = dp / (dp - dq); out.push([P[0] + (Q[0] - P[0]) * t, P[1] + (Q[1] - P[1]) * t]); } } return out; };
   const polys = seeds.map((a, i) => {
     const cw = Math.min(W, H) * 0.16; let poly = [[8 + cw, 6], [W * 0.55, 10], [W - 8 - cw * 0.6, 5], [W - 6, 8 + cw], [W - 10, H * 0.6], [W - 6 - cw, H - 6], [W * 0.4, H - 10], [8 + cw * 0.7, H - 6], [6, H - 8 - cw], [10, H * 0.42], [6, 8 + cw * 0.8]];
@@ -586,18 +586,25 @@ function renderMap() {
     return { cx, cy, pts: wob.map(([px, py]) => { const dx = px - cx, dy = py - cy, d = Math.hypot(dx, dy) || 1; return [px - dx / d * 4, py - dy / d * 4]; }) };
   });
   const inPoly = (pts, px, py) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) c = !c; } return c; };
-  layout = { pins: [] };
+  layout = { pins: [], links: [] };
   seeds.forEach((sd, i) => {
     const pg = polys[i]; if (pg.pts.length < 3) return;
     const t = TERRS[sd.id] || { name: 'somewhere', verified: false }, hue = hueOf(sd.id);
     x.save(); x.beginPath(); pg.pts.forEach(([px, py], k) => k ? x.lineTo(px, py) : x.moveTo(px, py)); x.closePath();
     x.fillStyle = `hsl(${hue},55%,94%)`; x.fill(); x.lineJoin = 'round'; x.lineWidth = 2; x.strokeStyle = t.verified ? `hsl(${hue},35%,60%)` : '#c9a46a'; if (!t.verified) x.setLineDash([6, 4]); x.stroke(); x.restore();
     // label (icon + name) near the top of the region
-    let top = Infinity; pg.pts.forEach(p => { if (p[1] < top) top = p[1]; });
-    const ly = Math.max(top + 18, Math.min(pg.cy - 30, top + 22));
+    // name goes just inside the region's top edge, straight above its middle
+    let top = pg.cy; for (let yy = 0; yy < H; yy += 2) if (inPoly(pg.pts, pg.cx, yy)) { top = yy; break; }
+    const ly = Math.min(pg.cy, top + 18);
     x.font = 'bold 12px "Trebuchet MS", sans-serif'; const label = fit(x, (t.name || '') + (t.verified ? ' ✓' : ''), 150), lw = x.measureText(label).width, lx = pg.cx - (lw + 22) / 2;
     const ic = getImg(t.icon); x.save(); x.beginPath(); x.arc(lx + 8, ly, 8, 0, 7); x.clip(); if (ic) x.drawImage(ic, lx, ly - 8, 16, 16); else { x.fillStyle = `hsl(${hue},45%,52%)`; x.fillRect(lx, ly - 8, 16, 16); } x.restore();
-    x.fillStyle = '#2b3a48'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(label, lx + 20, ly); x.textBaseline = 'alphabetic';
+    x.fillStyle = '#2b3a48'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(label, lx + 20, ly);
+    if (t.invite) {   // tappable "join" pill next to the name
+      const jx = lx + 26 + lw, jw = 40, jh = 20; x.beginPath(); x.roundRect ? x.roundRect(jx, ly - jh / 2, jw, jh, 10) : x.rect(jx, ly - jh / 2, jw, jh); x.fillStyle = '#5865f2'; x.fill();
+      x.fillStyle = '#fff'; x.font = 'bold 11px "Trebuchet MS", sans-serif'; x.fillText('join', jx + 9, ly + 0.5); x.font = 'bold 12px "Trebuchet MS", sans-serif';
+      layout.links.push({ x: jx - 6, y: ly - jh / 2 - 6, w: jw + 12, h: jh + 12, url: 'https://discord.gg/' + t.invite });
+    }
+    x.textBaseline = 'alphabetic';
     // pins spiral out from the middle of the region, staying inside it
     const pw = 42, ph = 29, placed = [];
     sd.ps.forEach((p, k) => {
@@ -607,7 +614,7 @@ function renderMap() {
         ok = [[px - 2, py - 2], [px + pw + 2, py - 2], [px - 2, py + ph + 4], [px + pw + 2, py + ph + 4]].every(([qx, qy]) => inPoly(pg.pts, qx, qy))
           && placed.every(q => Math.abs(q[0] - px) > pw + 8 || Math.abs(q[1] - py) > ph + 8) && !(py < ly + 10 && py + ph > ly - 10 && px + pw > lx && px < lx + lw + 22);
       }
-      if (!ok) return; placed.push([px, py]);
+      if (!ok) { px = pg.cx - pw / 2 + k * 10; py = ly + 14 + k * 8; } placed.push([px, py]);   // never drop a pin: fall back to just under the name
       x.fillStyle = '#313338'; x.fillRect(px, py, pw, ph); const sh = getImg(p.shot); if (sh) { const k2 = Math.max(pw / sh.width, ph / sh.height); x.save(); x.beginPath(); x.rect(px, py, pw, ph); x.clip(); x.drawImage(sh, px, py, sh.width * k2, sh.height * k2); x.restore(); }
       x.strokeStyle = sel === p.id ? '#f5a623' : '#fff'; x.lineWidth = 2; x.strokeRect(px, py, pw, ph);
       if (p.frames && frameCount(p.frames)) { x.imageSmoothingEnabled = false; x.drawImage(frameCanvas(p.frames, 0), px + pw - 9, py + ph - 9, 18, 18); x.imageSmoothingEnabled = true; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.strokeRect(px + pw - 9, py + ph - 9, 18, 18); }
@@ -663,7 +670,7 @@ function openPin(p, r) {
   const wrap = $id('tWrap'), t = TERRS[p.terr] || { name: 'somewhere' }, who = PEOPLE[p.who], hue = hueOf(p.terr || '');
   const z = document.createElement('div'); z.className = 'zm';
   z.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:hsl(${hue},55%,94%);border-color:${t.verified ? `hsl(${hue},35%,60%)` : '#c9a46a'}`;
-  z.innerHTML = `<div class="zin"><div class="zh">${iconHTML(t, t.site === 'x' ? 'sq' : '')}<b>${escH(t.name)}</b>${badge(t)}<span class="zmeta">· ${agoS(p.t)}${who ? ' · to ' + escH(who.name) : ''}</span><button class="zx" aria-label="Back to the map">✕</button></div>
+  z.innerHTML = `<div class="zin"><div class="zh">${iconHTML(t, t.site === 'x' ? 'sq' : '')}<b>${escH(t.name)}</b>${badge(t)}<span class="zmeta">· ${agoS(p.t)}${who ? ' · to ' + escH(who.name) : ''}</span>${t.invite ? `<a class="zjoin" href="https://discord.gg/${escH(t.invite)}" target="_blank" rel="noopener">join ↗</a>` : ''}<button class="zx" aria-label="Back to the map">✕</button></div>
     <div class="zshot">${p.shot ? `<img src="${escH(p.shot)}" alt="Their post (screenshot)">` : `<div class="zno">${p.text ? '“' + escH(p.text) + '”' : 'no screenshot on this one'}</div>`}</div>
     <div class="zdlg"><canvas width="${p.frames ? p.frames.w : 32}" height="${p.frames ? p.frames.h : 32}" aria-label="Your face"></canvas><div class="ztx"><span class="zt"></span><span class="zc"></span></div></div>
     <div class="zf"><span class="zhint">tap to continue</span>${p.link ? `<a href="${escH(p.link)}" target="_blank" rel="noopener">open post ↗</a>` : ''}</div></div>`;
