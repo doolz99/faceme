@@ -454,9 +454,10 @@ function renderCard() {
     };
   }
   if (PC.setup === 'who') {
+    $id('pWId').oninput = () => { const v = $id('pWId').value.replace(/\D/g, ''); $id('pWMsg').innerHTML = /^\d{17,20}$/.test(v) ? idNote(v) : ''; };
     $id('pWGo').onclick = () => {
       const nm = $id('pWName').value.trim(), uid = $id('pWId').value.replace(/\D/g, ''), msg = $id('pWMsg');
-      if (!/^\d{17,20}$/.test(uid)) { msg.innerHTML = '<span class="perr">A User ID is 17–20 digits</span>'; return; }
+      if (!/^\d{17,20}$/.test(uid) || !idDate(uid)) { msg.innerHTML = '<span class="perr">That isn’t a real Discord User ID</span>'; return; }
       if (PEOPLE['d:' + uid]) { PC.who = 'd:' + uid; PC.setup = null; keepText(); renderCard(); return; }
       if (!nm) { $id('pWName').focus(); return; }
       PC.newWho = { id: 'd:' + uid, site: 'discord', name: nm, verified: true }; PC.who = PC.newWho.id; PC.setup = null; snd('big'); keepText(); renderCard();
@@ -788,6 +789,8 @@ async function playShot(sh, head) {
 }
 // the dialogue box along the bottom of the space; the head in the space does the talking
 // fix who one of your posts replied to after pinning: pick someone, add a new person, or verify them with a User ID
+const idDate = uid => { try { const ms = Number((BigInt(uid) >> 22n) + 1420070400000n); return ms > 1420070400000 && ms < Date.now() + 864e5 ? new Date(ms) : null; } catch (e) { return null; } };
+const idNote = uid => { const d = idDate(uid); return d ? `<span class="pok">real Discord ID · account made ${d.toLocaleString(undefined, { month: 'long', year: 'numeric' })}</span>` : '<span class="perr">that isn’t a real Discord User ID</span>'; };
 function migratePerson(oldId, newId, name) {
   const old = PEOPLE[oldId] || {}; if (!PEOPLE[newId]) PEOPLE[newId] = { ...old, id: newId, site: 'discord', name: name || old.name || 'someone', verified: true, t: Math.floor(Date.now() / 1000) };
   else if (old.pfp && !PEOPLE[newId].pfp) PEOPLE[newId].pfp = old.pfp;
@@ -803,14 +806,16 @@ function editWho(id) {
     const cur = PEOPLE[pick];
     el.innerHTML = `<div class="ph"><span>WHO WAS THIS REPLYING TO?</span><button class="zx" aria-label="Close">✕</button></div><div class="pb">
       <div class="fchips">${Object.values(PEOPLE).sort((a, b) => (b.used || 0) - (a.used || 0)).map(p => `<button class="fchip" data-w="${escH(p.id)}" aria-pressed="${p.id === pick && mode !== 'new'}">${iconHTML(p, 'sq')}${escH(p.name)}${badge(p)}</button>`).join('')}<button class="fchip add" data-w="+" aria-pressed="${mode === 'new'}">+ new</button></div>
-      ${mode === 'new' ? `<div class="opt v"><b>New person</b><label>Their name<input id="eName" autocomplete="off"></label><label>User ID (optional, verifies them · +30 XP)<input id="eUid" inputmode="numeric" autocomplete="off" placeholder="long-press them → Copy User ID"></label></div>`
-        : cur && !cur.verified ? `<div class="opt v"><b>Verify ${escH(cur.name)} · +30 XP</b><span style="font-size:12px;color:#5a6b7b">In Discord: long-press them → Copy User ID (turn on Developer Mode in Settings › Advanced). This fixes every post you've pinned to them.</span><label>User ID<input id="eUid" inputmode="numeric" autocomplete="off" placeholder="17–20 digits"></label></div>` : ''}
+      ${mode === 'new' ? `<div class="opt v"><b>New person</b><label>Their name<input id="eName" autocomplete="off"></label><label>User ID (optional, verifies them · +30 XP)<input id="eUid" inputmode="numeric" autocomplete="off" placeholder="long-press them → Copy User ID"></label><div id="eIdN"></div></div>`
+        : cur ? `<label style="font-size:12px;color:#5a6b7b;font-weight:700;display:flex;flex-direction:column;gap:6px">Their name<input id="eRen" value="${escH(cur.name)}" autocomplete="off"></label>` + (cur.verified ? (cur.id.startsWith('d:') ? `<div style="font-size:12px">${idNote(cur.id.slice(2))}</div>` : '') : `<div class="opt v"><b>Verify ${escH(cur.name)} · +30 XP</b><span style="font-size:12px;color:#5a6b7b">In Discord: long-press them → Copy User ID (turn on Developer Mode in Settings › Advanced). This fixes every post you've pinned to them.</span><label>User ID<input id="eUid" inputmode="numeric" autocomplete="off" placeholder="17–20 digits"></label><div id="eIdN"></div></div>`) : ''}
       <div id="eMsg"></div><button class="gbtn green" id="eSave" style="height:48px">Save</button></div>`;
     el.querySelector('.zx').onclick = () => el.remove();
+    const ue = el.querySelector('#eUid'); if (ue) ue.oninput = () => { const v = ue.value.replace(/\D/g, ''); el.querySelector('#eIdN').innerHTML = /^\d{17,20}$/.test(v) ? idNote(v) : ''; };
     el.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { if (b.dataset.w === '+') mode = 'new'; else { pick = b.dataset.w; mode = ''; } draw(); });
     el.querySelector('#eSave').onclick = () => {
       const msg = el.querySelector('#eMsg'), uidEl = el.querySelector('#eUid'), uid = uidEl ? uidEl.value.replace(/\D/g, '') : '';
-      if (uid && !/^\d{17,20}$/.test(uid)) { msg.innerHTML = '<span class="perr">A User ID is 17–20 digits</span>'; return; }
+      if (uid && (!/^\d{17,20}$/.test(uid) || !idDate(uid))) { msg.innerHTML = '<span class="perr">That isn’t a real Discord User ID</span>'; return; }
+      const ren = el.querySelector('#eRen'); if (ren && mode !== 'new' && PEOPLE[pick] && ren.value.trim() && ren.value.trim() !== PEOPLE[pick].name) { const nn = ren.value.trim().slice(0, 40); PEOPLE[pick].name = nn; PINS.forEach(q => { if (q.who === pick) { q.wname = nn; db.put(q).catch(() => {}); pubPin(q); } }); }
       let xp = 0;
       if (mode === 'new') {
         const nm = el.querySelector('#eName').value.trim(); if (!nm && !uid) { el.querySelector('#eName').focus(); return; }
@@ -862,7 +867,7 @@ function renderPeople() {
     const p = PEOPLE[id] || { name: '?', verified: false }, col = o.t.size > 1 ? `hsl(${hueOf(id)},75%,50%)` : '#d3e3f0';
     const tcs = [...o.t].map(tid => { const t = terrOf(tid) || {}; return `<i title="${escH(t.name || '')}" style="${t.icon ? `background-image:url('${escH(t.icon)}')` : `background:hsl(${hueOf(tid)},45%,52%)`}"></i>`; }).join('');
     return `<div class="prow"><span class="pf" style="border-color:${col};${p.pfp ? `background-image:url('${escH(p.pfp)}')` : `background:hsl(${hueOf(p.name)},45%,52%)`}">${p.pfp ? '' : escH((p.name || '?').replace(/^@/, '')[0].toUpperCase())}</span>
-      <span class="pn"><span>${escH(p.name)}${badge(p)}</span><small>faced ${o.n}× · ${o.t.size} ${o.t.size === 1 ? 'territory' : 'territories'}${p.verified ? (p.site === 'x' ? ' · from link' : ' · User ID') : ''}</small></span><span class="tc">${tcs}</span>${!p.verified && p.site !== 'x' ? `<button class="sbtn y" data-fix="${escH(id)}" style="height:32px;padding:0 10px;font-size:12px">add ID</button>` : ''}</div>`;
+      <span class="pn"><span>${escH(p.name)}${badge(p)}</span><small>faced ${o.n}× · ${o.t.size} ${o.t.size === 1 ? 'territory' : 'territories'}${p.verified ? (p.site === 'x' ? ' · from link' : ' · User ID') : ''}</small></span><span class="tc">${tcs}</span>${p.site !== 'x' ? `<button class="sbtn ${p.verified ? '' : 'y'}" data-fix="${escH(id)}" style="height:32px;padding:0 10px;font-size:12px">${p.verified ? 'edit' : 'add ID'}</button>` : ''}</div>`;
   }).join('');
   box.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => { const mine = PINS.filter(q => q.who === b.dataset.fix).sort((q, r) => r.t - q.t)[0]; if (mine) { $id('tWrap').scrollIntoView({ behavior: 'smooth', block: 'center' }); editWho(mine.id); } });
 }
