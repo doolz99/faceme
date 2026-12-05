@@ -363,6 +363,9 @@ css.textContent = `
 .zsay .zdlg{position:relative;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 .zsay .zx{position:absolute;right:-6px;top:-14px;width:30px;height:30px;font-size:13px}
 #tMap{cursor:grab;border-radius:10px}
+.zwho{position:absolute;left:0;top:-34px;height:28px;padding:0 12px;border-radius:14px;border:1px solid #b9cbdc;background:#fff;color:#2a6aa6;font:700 12px "Trebuchet MS",sans-serif}
+.zedbox{position:absolute;left:8px;right:8px;top:8px;max-height:calc(100% - 16px);overflow-y:auto;z-index:6;box-shadow:0 6px 20px rgba(0,30,60,.3)}
+.zedbox .zx{width:30px;height:30px;font-size:13px;color:#2b3a48}
 .prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e1ecf5}
 .prow .pf{flex:none;width:36px;height:36px;border-radius:6px;background:#c9dcec center/cover;border:2px solid #d3e3f0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700}
 .prow .pn{flex:1;display:flex;flex-direction:column;gap:2px;font-size:14px;font-weight:700}.prow .pn small{font-size:11px;font-weight:400;color:#5a6b7b}
@@ -715,8 +718,8 @@ function draw(now) {
     if (pa > 0.02) { x.strokeStyle = `hsla(${hue},30%,55%,${0.35 * pa})`; x.lineWidth = Math.max(1, 2 * S); srv.people.forEach(pp => { const [px, py] = toScr(pp.x, pp.y); x.beginPath(); x.moveTo(sx, sy); x.lineTo(px, py); x.stroke(); }); }
     // the server icon with screenshots cycling behind it
     x.globalAlpha = iconA;
-    if (srv.shotsWithImg.length) { const sh = srv.shotsWithImg[cyc % srv.shotsWithImg.length], im = getImg(sh.shot), cw = 150 * S, ch = 94 * S, ccx = sx + 46 * S, ccy = sy - 40 * S;
-      x.save(); x.translate(ccx, ccy); x.rotate(-0.08); x.fillStyle = '#313338'; x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = 10; x.fillRect(-cw / 2, -ch / 2, cw, ch); x.shadowBlur = 0; if (im) { x.beginPath(); x.rect(-cw / 2, -ch / 2, cw, ch); x.clip(); const k2 = Math.max(cw / im.width, ch / im.height); x.drawImage(im, -cw / 2, -ch / 2, im.width * k2, im.height * k2); } x.restore(); }
+    if (srv.shotsWithImg.length) { const sh = srv.shotsWithImg[cyc % srv.shotsWithImg.length], im = getImg(sh.shot), cw = 150 * S, ch = im ? Math.min(150, 150 * im.height / im.width) * S : 94 * S, ccx = sx + 46 * S, ccy = sy - 40 * S;
+      x.save(); x.translate(ccx, ccy); x.rotate(-0.08); x.fillStyle = '#313338'; x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = 10; x.fillRect(-cw / 2, -ch / 2, cw, ch); x.shadowBlur = 0; if (im) x.drawImage(im, -cw / 2, -ch / 2, cw, ch); x.restore(); }
     const ic = getImg(t.icon); x.save(); x.beginPath(); x.arc(sx, sy, iconR, 0, 7); x.clip();
     if (ic) x.drawImage(ic, sx - iconR, sy - iconR, iconR * 2, iconR * 2); else { x.fillStyle = `hsl(${hue},45%,52%)`; x.fillRect(sx - iconR, sy - iconR, iconR * 2, iconR * 2); x.fillStyle = '#fff'; x.font = `bold ${Math.max(8, iconR * 0.9)}px "Trebuchet MS", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t.site === 'x' ? 'X' : (t.name || '?').replace(/^@/, '')[0].toUpperCase(), sx, sy + 1); }
     x.restore(); x.lineWidth = Math.max(2, 4 * S); x.strokeStyle = srv.ps.some(q => q.mine) ? '#2a7fc9' : '#fff'; x.beginPath(); x.arc(sx, sy, iconR, 0, 7); x.stroke();
@@ -733,11 +736,12 @@ function draw(now) {
     // people + their screenshots
     srv.people.forEach(pp => {
       const [px, py] = toScr(pp.x, pp.y), pr = 22 * S, a = clamp01((pr - 4) / 6); if (a < 0.02) return;
-      pp.shots.forEach(sh => { const [qx, qy] = toScr(sh.x, sh.y), w = sh.w * S, h = sh.h * S, sa = clamp01((w - 8) / 14) * a; if (sa < 0.02) return;
+      pp.shots.forEach(sh => { const im0 = getImg(sh.p.shot); if (im0) sh.h = Math.min(90, sh.w * im0.height / im0.width);   // keep the whole screenshot, at its own shape
+        const [qx, qy] = toScr(sh.x, sh.y), w = sh.w * S, h = sh.h * S, sa = clamp01((w - 8) / 14) * a; if (sa < 0.02) return;
         x.globalAlpha = sa * 0.5; x.strokeStyle = `hsl(${hue},25%,60%)`; x.lineWidth = Math.max(1, 1.5 * S); x.beginPath(); x.moveTo(px, py); x.lineTo(qx, qy); x.stroke();
         x.globalAlpha = sa; x.fillStyle = '#313338'; x.fillRect(qx - w / 2, qy - h / 2, w, h);
-        const im = w > 18 ? getImg(sh.p.shot) : null; if (im) { x.save(); x.beginPath(); x.rect(qx - w / 2, qy - h / 2, w, h); x.clip(); const k2 = Math.max(w / im.width, h / im.height); x.drawImage(im, qx - w / 2, qy - h / 2, im.width * k2, im.height * k2); x.restore(); }
-        x.strokeStyle = zoom && zoom.p && zoom.p.id === sh.p.id ? '#f5a623' : sh.p.mine ? '#2a7fc9' : '#fff'; x.lineWidth = Math.max(1, 2 * S); x.strokeRect(qx - w / 2, qy - h / 2, w, h); x.globalAlpha = 1; });
+        const im = w > 18 ? im0 : null; if (im) x.drawImage(im, qx - w / 2, qy - h / 2, w, h);
+        x.strokeStyle = zoom && zoom.p && zoom.p.id === sh.p.id ? '#f5a623' : sh.p.mine ? '#2a7fc9' : '#fff'; const lw = Math.max(1, 2 * S); x.lineWidth = lw; x.strokeRect(qx - w / 2 - lw / 2, qy - h / 2 - lw / 2, w + lw, h + lw); x.globalAlpha = 1; });
       x.globalAlpha = a; const im = getImg(pp.pfp); x.save(); x.beginPath(); x.arc(px, py, pr, 0, 7); x.clip();
       if (im) x.drawImage(im, px - pr, py - pr, pr * 2, pr * 2); else { x.fillStyle = pp.who === 'anon' ? '#b9c6d3' : `hsl(${hueOf(pp.who)},45%,55%)`; x.fillRect(px - pr, py - pr, pr * 2, pr * 2); x.fillStyle = '#fff'; x.font = `bold ${Math.max(6, pr * 0.9)}px "Trebuchet MS", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(pp.who === 'anon' ? '?' : (pp.name || '?').replace(/^@/, '')[0].toUpperCase(), px, py + 1); }
       x.restore(); x.lineWidth = Math.max(1.5, 3 * S); x.strokeStyle = '#fff'; x.beginPath(); x.arc(px, py, pr, 0, 7); x.stroke();
@@ -783,15 +787,53 @@ async function playShot(sh, head) {
   sayPin(p, sh.p.id);
 }
 // the dialogue box along the bottom of the space; the head in the space does the talking
+// fix who one of your posts replied to after pinning: pick someone, add a new person, or verify them with a User ID
+function migratePerson(oldId, newId, name) {
+  const old = PEOPLE[oldId] || {}; if (!PEOPLE[newId]) PEOPLE[newId] = { ...old, id: newId, site: 'discord', name: name || old.name || 'someone', verified: true, t: Math.floor(Date.now() / 1000) };
+  else if (old.pfp && !PEOPLE[newId].pfp) PEOPLE[newId].pfp = old.pfp;
+  if (oldId !== newId) delete PEOPLE[oldId];
+  PINS.forEach(p => { if (p.who === oldId) { p.who = newId; p.wname = PEOPLE[newId].name; db.put(p).catch(() => {}); pubPin(p); } });
+  saveReg(); pubPerson(PEOPLE[newId]);
+}
+function editWho(id) {
+  const pin = PINS.find(q => q.id === id); if (!pin) return; closeZoom(true);
+  const wrap = $id('tWrap'), el = document.createElement('div'); el.className = 'pinc zedbox';
+  let pick = pin.who || '', mode = '';
+  const draw = () => {
+    const cur = PEOPLE[pick];
+    el.innerHTML = `<div class="ph"><span>WHO WAS THIS REPLYING TO?</span><button class="zx" aria-label="Close">✕</button></div><div class="pb">
+      <div class="fchips">${Object.values(PEOPLE).sort((a, b) => (b.used || 0) - (a.used || 0)).map(p => `<button class="fchip" data-w="${escH(p.id)}" aria-pressed="${p.id === pick && mode !== 'new'}">${iconHTML(p, 'sq')}${escH(p.name)}${badge(p)}</button>`).join('')}<button class="fchip add" data-w="+" aria-pressed="${mode === 'new'}">+ new</button></div>
+      ${mode === 'new' ? `<div class="opt v"><b>New person</b><label>Their name<input id="eName" autocomplete="off"></label><label>User ID (optional, verifies them · +30 XP)<input id="eUid" inputmode="numeric" autocomplete="off" placeholder="long-press them → Copy User ID"></label></div>`
+        : cur && !cur.verified ? `<div class="opt v"><b>Verify ${escH(cur.name)} · +30 XP</b><span style="font-size:12px;color:#5a6b7b">In Discord: long-press them → Copy User ID (turn on Developer Mode in Settings › Advanced). This fixes every post you've pinned to them.</span><label>User ID<input id="eUid" inputmode="numeric" autocomplete="off" placeholder="17–20 digits"></label></div>` : ''}
+      <div id="eMsg"></div><button class="gbtn green" id="eSave" style="height:48px">Save</button></div>`;
+    el.querySelector('.zx').onclick = () => el.remove();
+    el.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { if (b.dataset.w === '+') mode = 'new'; else { pick = b.dataset.w; mode = ''; } draw(); });
+    el.querySelector('#eSave').onclick = () => {
+      const msg = el.querySelector('#eMsg'), uidEl = el.querySelector('#eUid'), uid = uidEl ? uidEl.value.replace(/\D/g, '') : '';
+      if (uid && !/^\d{17,20}$/.test(uid)) { msg.innerHTML = '<span class="perr">A User ID is 17–20 digits</span>'; return; }
+      let xp = 0;
+      if (mode === 'new') {
+        const nm = el.querySelector('#eName').value.trim(); if (!nm && !uid) { el.querySelector('#eName').focus(); return; }
+        const nid = uid ? 'd:' + uid : 'n:' + rid(); if (!PEOPLE[nid]) { PEOPLE[nid] = { id: nid, site: 'discord', name: nm || 'someone', verified: !!uid, t: Math.floor(Date.now() / 1000) }; xp = uid ? 30 : 5; }
+        pick = nid;
+      } else if (uid && PEOPLE[pick] && !PEOPLE[pick].verified) { const nid = 'd:' + uid; migratePerson(pick, nid, PEOPLE[pick].name); pick = nid; xp = 30; }
+      if (pin.who !== pick) { pin.who = pick; pin.wname = (PEOPLE[pick] || {}).name || ''; if (!PEOPLE[pick].pfp && pin.pfp) PEOPLE[pick].pfp = pin.pfp; db.put(pin).catch(() => {}); pubPin(pin); }
+      PEOPLE[pick].used = Math.floor(Date.now() / 1000); saveReg(); pubPerson(PEOPLE[pick]);
+      if (xp) { XP += xp; ls.set('faceme.xp', XP); pubProgress(); snd('big'); HX.toast('+' + xp + ' XP'); }
+      el.remove(); renderMap();
+    };
+  };
+  draw(); wrap.appendChild(el);
+}
 function sayPin(p, id) {
   closeZoom(true);
   const wrap = $id('tWrap'), el = document.createElement('div'); el.className = 'zsay';
-  el.innerHTML = `<div class="zdlg"><canvas width="${p.frames ? p.frames.w : 32}" height="${p.frames ? p.frames.h : 32}" aria-hidden="true"></canvas><div class="ztx"><span class="zt"></span><span class="zc"></span></div><button class="zx" aria-label="Stop">✕</button></div><span class="zhint" hidden></span>`;
+  el.innerHTML = `<div class="zdlg"><canvas width="${p.frames ? p.frames.w : 32}" height="${p.frames ? p.frames.h : 32}" aria-hidden="true"></canvas><div class="ztx"><span class="zt"></span><span class="zc"></span></div><button class="zx" aria-label="Stop">✕</button></div><span class="zhint" hidden></span>${PINS.some(q => q.id === id) ? '<button class="zwho">edit who</button>' : ''}`;
   wrap.appendChild(el);
   zoom = { z: el, r: { x: 0, y: 0, w: 0, h: 0 }, p: { ...p, id }, i: -1, lines: dialogueLines(p), done: true, lastM: -1, cv: el.querySelector('canvas'), tx: el.querySelector('.zt'), car: el.querySelector('.zc') };
   zoom.cx = zoom.cv.getContext('2d'); zoom.cx.imageSmoothingEnabled = false; faceDraw(0);
   if (p.voice && p.vmime === 'adpcm') { try { HX.ensureAudio(); const ac = HX.A.ac, f = adpcmDec(b64d(p.voice.a), p.voice.n); zoom.buf = ac.createBuffer(1, f.length, p.voice.sr); zoom.buf.copyToChannel(f, 0); } catch (e) {} }
-  el.onclick = e => { e.stopPropagation(); if (e.target.closest('.zx')) { closeZoom(true); return; } advance(); };
+  el.onclick = e => { e.stopPropagation(); if (e.target.closest('.zx')) { closeZoom(true); return; } if (e.target.closest('.zwho')) { editWho(id); return; } advance(); };
   setTimeout(() => { if (zoom && zoom.z === el) advance(); }, 520);
 }
 function bindGestures() {
@@ -820,8 +862,9 @@ function renderPeople() {
     const p = PEOPLE[id] || { name: '?', verified: false }, col = o.t.size > 1 ? `hsl(${hueOf(id)},75%,50%)` : '#d3e3f0';
     const tcs = [...o.t].map(tid => { const t = terrOf(tid) || {}; return `<i title="${escH(t.name || '')}" style="${t.icon ? `background-image:url('${escH(t.icon)}')` : `background:hsl(${hueOf(tid)},45%,52%)`}"></i>`; }).join('');
     return `<div class="prow"><span class="pf" style="border-color:${col};${p.pfp ? `background-image:url('${escH(p.pfp)}')` : `background:hsl(${hueOf(p.name)},45%,52%)`}">${p.pfp ? '' : escH((p.name || '?').replace(/^@/, '')[0].toUpperCase())}</span>
-      <span class="pn"><span>${escH(p.name)}${badge(p)}</span><small>faced ${o.n}× · ${o.t.size} ${o.t.size === 1 ? 'territory' : 'territories'}${p.verified ? (p.site === 'x' ? ' · from link' : ' · User ID') : ''}</small></span><span class="tc">${tcs}</span></div>`;
+      <span class="pn"><span>${escH(p.name)}${badge(p)}</span><small>faced ${o.n}× · ${o.t.size} ${o.t.size === 1 ? 'territory' : 'territories'}${p.verified ? (p.site === 'x' ? ' · from link' : ' · User ID') : ''}</small></span><span class="tc">${tcs}</span>${!p.verified && p.site !== 'x' ? `<button class="sbtn y" data-fix="${escH(id)}" style="height:32px;padding:0 10px;font-size:12px">add ID</button>` : ''}</div>`;
   }).join('');
+  box.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => { const mine = PINS.filter(q => q.who === b.dataset.fix).sort((q, r) => r.t - q.t)[0]; if (mine) { $id('tWrap').scrollIntoView({ behavior: 'smooth', block: 'center' }); editWho(mine.id); } });
 }
 
 /* ---------- replay ---------- */
