@@ -193,7 +193,7 @@ const pubTerr = t => send([['d', 'fmterr:' + t.id], ['t', 'faceme-terr']], JSON.
 const pubPerson = p => send([['d', 'fmperson:' + p.id], ['t', 'faceme-person']], JSON.stringify(p)).catch(() => 0);
 const pubProgress = () => send([['d', 'faceme-progress'], ['t', 'faceme-progress']], JSON.stringify({ xp: XP })).catch(() => 0);
 async function pubPin(pin) {
-  let body = { ...pin }, enc = await gz(JSON.stringify(body));
+  let body = { ...pin }; delete body.lite; let enc = await gz(JSON.stringify(body));
   while (enc.length > 60000 && body.voice && body.voice.n > 6000) { const n = Math.floor(body.voice.n * 0.7); body.voice = { ...body.voice, n, a: b64e(b64d(body.voice.a).slice(0, Math.ceil(n / 2))) }; enc = await gz(JSON.stringify(body)); }
   if (enc.length > 60000 && body.voice) { delete body.voice; delete body.vmime; enc = await gz(JSON.stringify(body)); }
   while (enc.length > 60000 && body.frames && body.frames.ts.length > 8) { body.frames = thinFrames(body.frames); enc = await gz(JSON.stringify(body)); }
@@ -250,7 +250,7 @@ async function pullMine() {
       if (d === 'faceme-progress') { const x = JSON.parse(e.content).xp | 0; if (x > XP) { XP = x; ls.set('faceme.xp', XP); changed = true; } }
       else if (d.startsWith('fmterr:')) { const t = JSON.parse(e.content); if (t && t.id && !TERRS[t.id]) { TERRS[t.id] = t; changed = true; } }
       else if (d.startsWith('fmperson:')) { const p = JSON.parse(e.content); if (p && p.id && !PEOPLE[p.id]) { PEOPLE[p.id] = p; changed = true; } }
-      else if (d.startsWith('fmpin:') && !PINS.some(p => 'fmpin:' + p.id === d)) { const p = await ungz(e.content); if (p && p.id) { PINS.push(p); await db.put(p); changed = true; } }
+      else if (d.startsWith('fmpin:') && !PINS.some(p => 'fmpin:' + p.id === d)) { const p = await ungz(e.content); if (p && p.id) { if (p.lite === true) delete p.lite; PINS.push(p); await db.put(p); changed = true; } }
     } catch (x) {}
   }
   if (changed) { PINS.sort((a, b) => a.t - b.t); saveReg(); renderMap(); }
@@ -363,6 +363,7 @@ css.textContent = `
 .zsay .zdlg{position:relative;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 .zsay .zx{position:absolute;right:-6px;top:-14px;width:30px;height:30px;font-size:13px}
 #tMap{cursor:grab;border-radius:10px}
+.zsayhint{position:absolute;right:46px;top:-24px;font-size:11px;color:#5a6b7b;background:rgba(255,255,255,.85);padding:2px 8px;border-radius:9px}
 .zwho{position:absolute;left:0;top:-34px;height:28px;padding:0 12px;border-radius:14px;border:1px solid #b9cbdc;background:#fff;color:#2a6aa6;font:700 12px "Trebuchet MS",sans-serif}
 .zedbox{position:absolute;left:8px;right:8px;top:8px;max-height:calc(100% - 16px);overflow-y:auto;z-index:6;box-shadow:0 6px 20px rgba(0,30,60,.3)}
 .zedbox .zx{width:30px;height:30px;font-size:13px;color:#2b3a48}
@@ -790,7 +791,7 @@ async function playShot(sh, head) {
   closeZoom(true);
   const hd = head || WD.heads.find(q => q.list.includes(sh)); if (hd) { const i = hd.list.indexOf(sh); if (i !== hd.at) { hd.from = headSpot(hd.list[hd.at]); hd.at = i; hd.t0 = performance.now(); } }
   flyTo(sh.x, sh.y + 20, Math.min(CV.w * 0.55 / sh.w, 9), 650);
-  let p = sh.p; if (p.lite) p = (await fetchFull(p)) || { ...p, words: [], dur: 0, gone: true };
+  let p = sh.p; if (p.lite === true && p.pk && !p.mine) p = (await fetchFull(p)) || { ...p, words: [], dur: 0, gone: true };   // only other people's previews need downloading
   sayPin(p, sh.p.id);
 }
 // the dialogue box along the bottom of the space; the head in the space does the talking
@@ -839,7 +840,7 @@ function editWho(id) {
 function sayPin(p, id) {
   closeZoom(true);
   const wrap = $id('tWrap'), el = document.createElement('div'); el.className = 'zsay';
-  el.innerHTML = `<div class="zdlg"><canvas width="${p.frames ? p.frames.w : 32}" height="${p.frames ? p.frames.h : 32}" aria-hidden="true"></canvas><div class="ztx"><span class="zt"></span><span class="zc"></span></div><button class="zx" aria-label="Stop">✕</button></div><span class="zhint" hidden></span>${PINS.some(q => q.id === id) ? '<button class="zwho">edit who</button>' : ''}`;
+  el.innerHTML = `<div class="zdlg"><canvas width="${p.frames ? p.frames.w : 32}" height="${p.frames ? p.frames.h : 32}" aria-hidden="true"></canvas><div class="ztx"><span class="zt"></span><span class="zc"></span></div><button class="zx" aria-label="Stop">✕</button></div><span class="zhint zsayhint"></span>${PINS.some(q => q.id === id) ? '<button class="zwho">edit who</button>' : ''}`;
   wrap.appendChild(el);
   zoom = { z: el, r: { x: 0, y: 0, w: 0, h: 0 }, p: { ...p, id }, i: -1, lines: dialogueLines(p), done: true, lastM: -1, cv: el.querySelector('canvas'), tx: el.querySelector('.zt'), car: el.querySelector('.zc') };
   zoom.cx = zoom.cv.getContext('2d'); zoom.cx.imageSmoothingEnabled = false; faceDraw(0);
@@ -902,7 +903,7 @@ function dialogueLines(p) {
   return L;
 }
 async function openAny(p, r, instant, back) {
-  if (!p.lite) { openPin(p, r, instant); if (zoom) zoom.back = back; return; }
+  if (!(p.lite === true && p.pk && !p.mine)) { openPin(p, r, instant); if (zoom) zoom.back = back; return; }
   openPin({ ...p, words: [], dur: 0, loading: true }, r, instant); if (zoom) zoom.back = back;   // zoom in straight away with the preview
   const full = await fetchFull(p);
   if (!zoom || zoom.p.id !== p.id) return;
