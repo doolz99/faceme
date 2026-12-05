@@ -595,6 +595,13 @@ function mountSection() {
     <div id="tWrap" style="position:relative"><canvas id="tMap" aria-label="Map of the places you've faced, tap a pin to replay it"></canvas></div>
     <div class="tleg" id="tLeg">pinch or scroll to zoom, drag to move · tap a server, a person, a head or a post to fly to it · tap empty space to step back out · <b style="color:#2a7fc9">blue</b> = you</div>
     <div id="tPeople"></div>
+    <details class="pinc" style="border:0"><summary style="font-size:13px;font-weight:700;color:#2a6aa6;cursor:pointer">Your key · use the same account on every device</summary><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+      <span style="font-size:12px;color:#4a5b6b">Make up your own key phrase, like a password with no username. Type the same phrase on any phone or computer and it's the same you there: pins, XP, unlocks, people. Anyone who knows it <b>is</b> you, so make it a few random words only you'd think of. There's no way to recover a forgotten one.</span>
+      <div id="kStat" style="font-size:12px;color:#2b3a48"></div>
+      <label>Your key phrase<input id="kIn" type="password" autocomplete="new-password" placeholder="e.g. three random words"></label>
+      <label>Type it again<input id="kIn2" type="password" autocomplete="new-password"></label>
+      <div style="display:flex;gap:8px"><button class="gbtn green" id="kGo" style="flex:1;height:44px">Use this key</button><button class="sbtn y" id="kShow" type="button">show</button></div>
+      <div id="kMsg" style="font-size:12px;color:#4a5b6b"></div></div></details>
     <details><summary style="font-size:13px;font-weight:700;color:#2a6aa6;cursor:pointer">Unlocks</summary><div class="ulist" id="tUl" style="margin-top:8px"></div></details>
   </div>`;
   main.after(sec);
@@ -1020,7 +1027,64 @@ function playLine(i) {
 }
 
 /* ---------- boot ---------- */
-function boot() { mountSection(); pinsReady.then(() => { renderMap(); setTimeout(() => pullMine().catch(() => {}).then(() => pullGlobal()).catch(() => {}), 1500); }); }
+/* ---------- your own key phrase: the same phrase on any device = the same you ---------- */
+const normPhrase = s => s.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+async function deriveKey(phrase) {
+  const L = await ns(), enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(normPhrase(phrase)), 'PBKDF2', false, ['deriveBits']);
+  let k = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode('faceme-key:v1'), iterations: 400000, hash: 'SHA-256' }, base, 256));
+  for (let i = 0; i < 4; i++) { try { L.schnorr.getPublicKey(k); break; } catch (e) { k = L.sha256(k); } }
+  return L.bytesToHex(k);
+}
+const phraseOk = s => { const n = normPhrase(s); return n.length >= 20 || (n.length >= 14 && n.split(' ').length >= 3); };
+async function signWith(hex, kind, tags, content) {
+  const L = await ns(), sk = Uint8Array.from(hex.match(/../g).map(h => parseInt(h, 16))), pk = L.bytesToHex(L.schnorr.getPublicKey(sk));
+  const ev = { pubkey: pk, created_at: Math.floor(Date.now() / 1000), kind, tags, content };
+  ev.id = L.bytesToHex(L.sha256(te.encode(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content])))); ev.sig = L.bytesToHex(L.schnorr.sign(ev.id, sk));
+  await Promise.all(RELAYS.map(u => relayTalk(u, ['EVENT', ev], m => m[0] === 'OK' ? !!m[2] : undefined)));
+  return pk;
+}
+async function remoteXP(pk) {
+  let best = 0; await Promise.all(RELAYS.map(u => relayTalk(u, ['REQ', 'xp', { kinds: [30078], authors: [pk], '#d': ['faceme-progress'], limit: 1 }], m => { if (m[0] === 'EVENT' && m[2] && m[2].pubkey === pk) { try { best = Math.max(best, JSON.parse(m[2].content).xp | 0); } catch (e) {} } if (m[0] === 'EOSE' || m[0] === 'CLOSED') return true; }, 6000)));
+  return best;
+}
+async function useKey(phrase, say) {
+  say('making your key… (a few seconds, on purpose)');
+  const hex = await deriveKey(phrase), oldHex = ls.get('faceme.sk', '');
+  if (hex === oldHex) { say('this device is already using that key ✓'); return; }
+  const L = await ns(), newPk = L.bytesToHex(L.schnorr.getPublicKey(Uint8Array.from(hex.match(/../g).map(h => parseInt(h, 16)))));
+  say('checking your account…');
+  const theirs = await remoteXP(newPk), oldPk = MYPK;
+  // switch, then move this device's stuff onto the account
+  ls.set('faceme.sk', hex); ls.set('faceme.keymode', 'phrase'); MYPK = newPk;
+  XP = theirs + (ls.get('faceme.keymode.merged', '') === newPk ? 0 : XP); ls.set('faceme.xp', XP); ls.set('faceme.keymode.merged', newPk);
+  say('moving this device’s pins onto your account…');
+  const mine = PINS.slice();
+  for (const p of mine) { p.lite = 0; await pubPin(p).catch(() => 0); }
+  Object.values(TERRS).forEach(t => pubTerr(t)); Object.values(PEOPLE).forEach(p => pubPerson(p)); pubProgress();
+  // take the old copies down (relays that honour deletions drop them)
+  if (oldHex && oldPk && mine.length) signWith(oldHex, 5, mine.map(p => ['a', '30078:' + oldPk + ':fmpin:' + p.id]).concat(mine.map(p => ['a', '30078:' + oldPk + ':fmpinl:' + p.id])), 'moved to my key').catch(() => {});
+  say('pulling in your other devices…');
+  await pullMine().catch(() => {}); await pullGlobal().catch(() => {});
+  renderMap(); keyStatus();
+  say('done ✓ this device is now your account');
+}
+function keyStatus() {
+  const el = $id('kStat'); if (!el) return;
+  keys().then(({ pk }) => { MYPK = pk; const linked = ls.get('faceme.keymode', '') === 'phrase'; el.innerHTML = linked ? `using your key ✓ · account <b>#${pk.slice(0, 6)}</b> (same number on every device you've linked)` : `this device has its own random key (account <b>#${pk.slice(0, 6)}</b>). Set your key to use the same account everywhere.`; });
+}
+function bindKeyBox() {
+  const go = $id('kGo'); if (!go) return;
+  $id('kShow').onclick = () => { ['kIn', 'kIn2'].forEach(i => { const e = $id(i); e.type = e.type === 'password' ? 'text' : 'password'; }); };
+  go.onclick = async () => {
+    const a = $id('kIn').value, b = $id('kIn2').value, msg = $id('kMsg'), say = t => { msg.innerHTML = escH(t); };
+    if (!phraseOk(a)) { msg.innerHTML = '<span class="perr">Too easy to guess. Use 3 or more words (at least 14 letters), or 20+ characters.</span>'; return; }
+    if (normPhrase(a) !== normPhrase(b)) { msg.innerHTML = '<span class="perr">The two don’t match</span>'; return; }
+    go.disabled = true; try { await useKey(a, say); $id('kIn').value = $id('kIn2').value = ''; } catch (e) { console.warn(e); msg.innerHTML = '<span class="perr">Something went wrong, try again</span>'; } go.disabled = false;
+  };
+  keyStatus();
+}
+function boot() { mountSection(); bindKeyBox(); pinsReady.then(() => { renderMap(); setTimeout(() => pullMine().catch(() => {}).then(() => pullGlobal()).catch(() => {}), 1500); }); }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 FMP._debug = { get heads() { return WD.heads.map(h => h.scr); }, tap: (x, y) => tapAt(x, y), GP, GT, render: () => renderMap(), get layout() { return layout; }, get pins() { return PINS; }, get terrs() { return TERRS; }, get people() { return PEOPLE; }, setXP(v) { XP = v; ls.set('faceme.xp', XP); renderMap(); }, packFrames, parseLink };
 })();
