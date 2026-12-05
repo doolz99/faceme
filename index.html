@@ -849,7 +849,7 @@ function silhouette(now) {
 }
 const SHY_STYLES = ['backlit', 'static', 'neon', 'thermal', 'pixel', 'smoke', 'negative'];
 const SHY_LABELS = ['IDENTITY PROTECTED', 'ANONYMOUS SOURCE', 'WITNESS', 'VOICE ALTERED', 'NAME WITHHELD', 'INFORMANT'];
-function rollShy() { let k; if (Math.random() < .5) k = 'faceless'; else do { k = SHY_STYLES[Math.random() * SHY_STYLES.length | 0]; } while (k === S.shyStyle); S.shyStyle = k; S.shyHue = Math.random() * 360 | 0; S.eyeGlow = GLOWS[Math.random() * GLOWS.length | 0]; do { S.mouthGlow = GLOWS[Math.random() * GLOWS.length | 0]; } while (S.mouthGlow === S.eyeGlow); S.shyLabel = SHY_LABELS[Math.random() * SHY_LABELS.length | 0]; }
+function rollShy() { let k; do { k = SHY_STYLES[Math.random() * SHY_STYLES.length | 0]; } while (k === S.shyStyle && SHY_STYLES.length > 1); S.shyStyle = k; S.shyHue = Math.random() * 360 | 0; S.eyeGlow = GLOWS[Math.random() * GLOWS.length | 0]; do { S.mouthGlow = GLOWS[Math.random() * GLOWS.length | 0]; } while (S.mouthGlow === S.eyeGlow); S.shyLabel = SHY_LABELS[Math.random() * SHY_LABELS.length | 0]; }
 // person mask (alpha) at output size into sil.p, optionally grown or pixelated
 function shyMask(W, H, grow, block) {
   if (sil.p.width !== W || sil.p.height !== H) { sil.p.width = W; sil.p.height = H; }
@@ -2675,7 +2675,7 @@ addEventListener('pageshow', e => { if (e.persisted) document.getElementById('do
     if (vis) listen(); else leaveT = setTimeout(() => { if (room) { room.leave(); room = null; heard.clear(); } }, 30000); }, { rootMargin: '400px' }).observe(document.getElementById('doorway'));
   setInterval(show, 2000); })();
 </script>
-<script src="pins.js?b=134"></script>
-<script>const FM_BUILD = 134; document.getElementById('fmVer').textContent = 'build ' + FM_BUILD + (window.FMP ? '' : ' · map failed to load');</script>
+<script src="pins.js?b=135"></script>
+<script>const FM_BUILD = 135; document.getElementById('fmVer').textContent = 'build ' + FM_BUILD + (window.FMP ? '' : ' · map failed to load');</script>
 </body>
 </html>
