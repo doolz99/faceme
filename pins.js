@@ -207,9 +207,10 @@ const GT = {}, GP = new Map(), FULL = new Map(); let MYPK = '';
 const terrOf = id => TERRS[id] || GT[id];
 function shrinkShot(src, w) { return new Promise(res => { if (!src) return res(''); const im = new Image(); im.onload = () => { const k = Math.min(1, w / im.width), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.6)); }; im.onerror = () => res(''); im.src = src; }); }
 async function pubLite(pin) {
-  const lite = { id: pin.id, t: pin.t, terr: pin.terr || '', shot: await shrinkShot(pin.shot, 140), frames: pin.frames || null };
+  const pr = PEOPLE[pin.who] || {};
+  const lite = { id: pin.id, t: pin.t, terr: pin.terr || '', who: pin.who || '', wname: pr.name || '', wpfp: pin.pfp || pr.pfp || '', shot: await shrinkShot(pin.shot, 140), frames: pin.frames || null };
   const n = await send([['d', 'fmpinl:' + pin.id], ['t', 'faceme-pinlite'], ['terr', pin.terr || '']], JSON.stringify(lite)).catch(() => 0);
-  if (n) { pin.lite = 1; db.put(pin).catch(() => {}); }
+  if (n) { pin.lite = 2; db.put(pin).catch(() => {}); }
   return n;
 }
 async function pullGlobal() {
@@ -221,17 +222,17 @@ async function pullGlobal() {
     if (m[0] === 'EOSE' || m[0] === 'CLOSED') return true; }, 8000)));
   // territories: a verified record with an invite beats an unverified one; among verified, the first one made wins
   [...terrs.values()].sort((a, b) => a.created_at - b.created_at).forEach(e => { try { const t = JSON.parse(e.content); if (!t || !t.id) return; const o = GT[t.id]; if (!o || (!o.verified && t.verified)) GT[t.id] = { id: t.id, site: t.site, name: String(t.name || '').slice(0, 40), icon: typeof t.icon === 'string' && t.icon.length < 30000 ? t.icon : '', verified: !!t.verified, invite: t.invite || '' }; } catch (x) {} });
-  lites.forEach(e => { try { const p = JSON.parse(e.content); if (!p || !p.id || e.pubkey === MYPK) return; GP.set(p.id, { id: p.id, t: p.t | 0, terr: String(p.terr || ''), shot: typeof p.shot === 'string' ? p.shot : '', frames: p.frames || null, pk: e.pubkey, lite: true }); } catch (x) {} });
+  lites.forEach(e => { try { const p = JSON.parse(e.content); if (!p || !p.id || e.pubkey === MYPK) return; GP.set(p.id, { id: p.id, t: p.t | 0, terr: String(p.terr || ''), who: String(p.who || ''), wname: String(p.wname || '').slice(0, 32), wpfp: typeof p.wpfp === 'string' && p.wpfp.length < 20000 ? p.wpfp : '', shot: typeof p.shot === 'string' ? p.shot : '', frames: p.frames || null, pk: e.pubkey, lite: true }); } catch (x) {} });
   renderMap();
   // pins saved before previews existed: read the full ones that have no preview yet
   const fulls = new Map();
   await Promise.all(RELAYS.map(u => relayTalk(u, ['REQ', 'full', { kinds: [30078], '#t': ['faceme-pin'], limit: 60 }], m => {
     if (m[0] === 'EVENT' && m[2]) { const e = m[2], d = ((e.tags.find(t => t[0] === 'd') || [])[1] || '').replace('fmpin:', ''); if (d && !GP.has(d) && e.pubkey !== MYPK && !fulls.has(d)) fulls.set(d, e); }
     if (m[0] === 'EOSE' || m[0] === 'CLOSED') return true; }, 9000)));
-  for (const [id, e] of fulls) { try { if (GP.has(id)) continue; const full = await ungz(e.content); if (!full || !full.id) continue; full.pk = e.pubkey; FULL.set(full.id, full); GP.set(full.id, { id: full.id, t: full.t | 0, terr: String(full.terr || ''), shot: full.shot || '', frames: full.frames || null, pk: e.pubkey, lite: true }); } catch (x) {} }
+  for (const [id, e] of fulls) { try { if (GP.has(id)) continue; const full = await ungz(e.content); if (!full || !full.id) continue; full.pk = e.pubkey; FULL.set(full.id, full); GP.set(full.id, { id: full.id, t: full.t | 0, terr: String(full.terr || ''), who: String(full.who || ''), wname: String(full.wname || '').slice(0, 32), wpfp: full.pfp || '', shot: full.shot || '', frames: full.frames || null, pk: e.pubkey, lite: true }); } catch (x) {} }
   if (fulls.size) renderMap();
   // backfill previews for my own pins made before this existed
-  PINS.filter(p => !p.lite).forEach(p => pubLite(p));
+  PINS.filter(p => p.lite !== 2).forEach(p => pubLite(p));
 }
 async function fetchFull(p) {
   if (FULL.has(p.id)) return FULL.get(p.id); let ev = null;
@@ -344,6 +345,14 @@ css.textContent = `
 .ztx{flex:1;position:relative;color:#fff;font:600 17px/1.3 "Trebuchet MS",sans-serif;padding-right:16px;min-width:0;word-wrap:break-word}
 .zc{position:absolute;right:0;bottom:0;color:#f5a623;font-size:14px}.zc.blink{animation:zb .8s steps(1) infinite}@keyframes zb{50%{opacity:0}}
 .zf{flex:none;display:flex;justify-content:space-between;font-size:11px;color:#5a6b7b}.zf a{color:#2a6aa6}
+.zp .ztl{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px 4px 18px;position:relative}
+.zp .ztl:before{content:"";position:absolute;left:7px;top:0;bottom:0;width:2px;background:rgba(43,58,72,.25)}
+.zti{position:relative;display:block;width:100%;padding:0;border:0;background:none;text-align:left;cursor:pointer}
+.zti:before{content:"";position:absolute;left:-15px;top:6px;width:8px;height:8px;border-radius:50%;background:#2b3a48}
+.ztd{display:block;font-size:11px;color:#5a6b7b;margin-bottom:3px}
+.ztsh{display:block;border-radius:8px;overflow:hidden;background:#313338;box-shadow:0 2px 6px rgba(0,0,0,.2)}.ztsh img{display:block;width:100%}.ztsh i{display:block;padding:14px;color:#8fa6c4;font-size:12px}
+.ztf{position:absolute;right:-4px;bottom:-6px;width:40px;height:40px;border-radius:5px;border:2px solid #fff;image-rendering:pixelated;background:#222}
+.zpf{flex:none;width:28px;height:28px;border-radius:14px;background:#c9dcec center/cover;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:13px}
 .prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e1ecf5}
 .prow .pf{flex:none;width:36px;height:36px;border-radius:6px;background:#c9dcec center/cover;border:2px solid #d3e3f0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700}
 .prow .pn{flex:1;display:flex;flex-direction:column;gap:2px;font-size:14px;font-weight:700}.prow .pn small{font-size:11px;font-weight:400;color:#5a6b7b}
@@ -534,7 +543,7 @@ async function doPin() {
   saveReg();
   // build the pin
   const vp = packVoice(c, PC.words);
-  const pin = { v: 2, id: rid(), t: now, terr: PC.terr, who: PC.who || '', link: c.link || '', text: (PC.text || '').trim().slice(0, 600), shot: c.shot || '', pfp: PC.pfp || '',
+  const pin = { v: 2, id: rid(), t: now, terr: PC.terr, who: PC.who || '', wname: (PEOPLE[PC.who] || {}).name || '', link: c.link || '', text: (PC.text || '').trim().slice(0, 600), shot: c.shot || '', pfp: PC.pfp || '',
     dur: vp.dur, words: vp.words, frames: packFrames(c.frames, c.ts, c.lvs) };
   if (vp.voice) { pin.voice = vp.voice; pin.vmime = 'adpcm'; }
   PINS.push(pin); db.put(pin).catch(() => {});
@@ -575,7 +584,7 @@ function mountSection() {
     <details><summary style="font-size:13px;font-weight:700;color:#2a6aa6;cursor:pointer">Unlocks</summary><div class="ulist" id="tUl" style="margin-top:8px"></div></details>
   </div>`;
   main.after(sec);
-  $id('tMap').addEventListener('click', e => { if (!layout) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const lk = (layout.links || []).find(q => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); if (lk) { window.open(lk.url, '_blank', 'noopener'); return; } const hit = layout.pins.find(p => x >= p.x - 4 && x <= p.x + p.w + 10 && y >= p.y - 4 && y <= p.y + p.h + 10); if (hit) openAny(hit.pin, hit); });
+  $id('tMap').addEventListener('click', e => { if (!layout) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const lk = (layout.links || []).find(q => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); if (lk) { window.open(lk.url, '_blank', 'noopener'); return; } const pp = (layout.people || []).find(q => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); if (pp) openPerson(pp, pp); });
   addEventListener('resize', () => { clearTimeout(mountSection.rt); mountSection.rt = setTimeout(renderMap, 150); });
 }
 const imgCache = new Map();
@@ -625,7 +634,7 @@ function renderMap() {
     return { cx, cy, pts: wob.map(([px, py]) => { const dx = px - cx, dy = py - cy, d = Math.hypot(dx, dy) || 1; return [px - dx / d * 4, py - dy / d * 4]; }) };
   });
   const inPoly = (pts, px, py) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) c = !c; } return c; };
-  layout = { pins: [], links: [] };
+  layout = { pins: [], links: [], people: [] };
   seeds.forEach((sd, i) => {
     const pg = polys[i]; if (pg.pts.length < 3) return;
     const t = terrOf(sd.id) || { name: 'somewhere', verified: false }, hue = hueOf(sd.id);
@@ -644,24 +653,35 @@ function renderMap() {
       layout.links.push({ x: jx - 6, y: ly - jh / 2 - 6, w: jw + 12, h: jh + 12, url: 'https://discord.gg/' + t.invite });
     }
     x.textBaseline = 'alphabetic';
-    // pins spiral out from the middle of the region, staying inside it
-    const pw = 42, ph = 29, placed = [];
-    sd.ps.forEach((p, k) => {
-      let px = 0, py = 0, ok = false;
-      for (let r = 0, a = k * 2.4; r < 170 && !ok; r += 3, a += 0.7) {
-        px = pg.cx + Math.cos(a) * r - pw / 2; py = pg.cy - ph / 2 + 8 + Math.sin(a) * r * 0.7;
-        ok = [[px - 2, py - 2], [px + pw + 2, py - 2], [px - 2, py + ph + 4], [px + pw + 2, py + ph + 4]].every(([qx, qy]) => inPoly(pg.pts, qx, qy))
-          && placed.every(q => Math.abs(q[0] - px) > pw + 8 || Math.abs(q[1] - py) > ph + 8) && !(py < ly + 10 && py + ph > ly - 10 && px + pw > lx && px < lx + lw + 22);
+    // each person replied to is a pfp on the territory (count badge); tap it to zoom into their screenshots
+    const groups = new Map();
+    sd.ps.forEach(p => { const k = p.who || 'anon'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); });
+    const G = [...groups.entries()].sort((a, b) => b[1].length - a[1].length), placed = [], RR = 17;
+    G.forEach(([wk, ps], gi) => {
+      ps.sort((a, b) => a.t - b.t);
+      let px = pg.cx, py = pg.cy, ok = false;
+      for (let r = 0, a = gi * 2.4; r < 200 && !ok; r += 3, a += 0.6) {
+        px = pg.cx + Math.cos(a) * r; py = pg.cy + 10 + Math.sin(a) * r * 0.75;
+        ok = [[px - RR - 3, py], [px + RR + 3, py], [px, py - RR - 3], [px, py + RR + 16]].every(([qx, qy]) => inPoly(pg.pts, qx, qy))
+          && placed.every(q => Math.hypot(q[0] - px, q[1] - py) > RR * 2 + 22) && Math.abs(py - ly) > RR + 12;
       }
-      if (!ok) { px = pg.cx - pw / 2 + k * 10; py = ly + 14 + k * 8; } placed.push([px, py]);   // never drop a pin: fall back to just under the name
-      x.fillStyle = '#313338'; x.fillRect(px, py, pw, ph); const sh = getImg(p.shot); if (sh) { const k2 = Math.max(pw / sh.width, ph / sh.height); x.save(); x.beginPath(); x.rect(px, py, pw, ph); x.clip(); x.drawImage(sh, px, py, sh.width * k2, sh.height * k2); x.restore(); }
-      x.strokeStyle = sel === p.id ? '#f5a623' : p.mine ? '#2a7fc9' : '#fff'; x.lineWidth = p.mine ? 2.5 : 2; x.strokeRect(px, py, pw, ph);
-      if (p.frames && frameCount(p.frames)) { x.imageSmoothingEnabled = false; x.drawImage(frameCanvas(p.frames, 0), px + pw - 9, py + ph - 9, 18, 18); x.imageSmoothingEnabled = true; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.strokeRect(px + pw - 9, py + ph - 9, 18, 18); }
-      layout.pins.push({ x: px, y: py, w: pw, h: ph, pin: p });
+      if (!ok) { px = pg.cx + (gi - (G.length - 1) / 2) * 40; py = ly + 34; }
+      placed.push([px, py]);
+      const pr = PEOPLE[wk] || {}, nm = pr.name || ps.map(q => q.wname).find(Boolean) || (wk === 'anon' ? 'someone' : 'someone'), pf = pr.pfp || ps.map(q => q.wpfp || q.pfp).find(Boolean) || '';
+      const mineHere = ps.some(q => q.mine), selHere = ps.some(q => q.id === sel);
+      x.fillStyle = 'rgba(0,30,60,.18)'; x.beginPath(); x.ellipse(px, py + RR + 2, RR * 0.8, 3, 0, 0, 7); x.fill();
+      const im = getImg(pf); x.save(); x.beginPath(); x.arc(px, py, RR, 0, 7); x.clip();
+      if (im) x.drawImage(im, px - RR, py - RR, RR * 2, RR * 2); else { x.fillStyle = wk === 'anon' ? '#b9c6d3' : `hsl(${hueOf(wk)},45%,55%)`; x.fillRect(px - RR, py - RR, RR * 2, RR * 2); x.fillStyle = '#fff'; x.font = 'bold 14px "Trebuchet MS", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(wk === 'anon' ? '?' : (nm || '?').replace(/^@/, '')[0].toUpperCase(), px, py + 1); }
+      x.restore(); x.lineWidth = 3; x.strokeStyle = selHere ? '#f5a623' : mineHere ? '#2a7fc9' : '#fff'; x.beginPath(); x.arc(px, py, RR, 0, 7); x.stroke();
+      // count badge
+      x.fillStyle = '#e8590c'; x.beginPath(); x.arc(px + RR - 2, py - RR + 2, 8, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = 'bold 10px "Trebuchet MS", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(ps.length), px + RR - 2, py - RR + 2.5);
+      x.textBaseline = 'alphabetic'; x.font = '10px "Trebuchet MS", sans-serif'; x.lineJoin = 'round'; x.lineWidth = 3; x.strokeStyle = 'rgba(255,255,255,.85)'; const nl = fit(x, nm, 80); x.strokeText(nl, px, py + RR + 13); x.fillStyle = '#2b3a48'; x.fillText(nl, px, py + RR + 13);
+      layout.people.push({ x: px - RR - 4, y: py - RR - 4, w: RR * 2 + 8, h: RR * 2 + 20, terr: sd.id, who: wk, name: nm, pfp: pf, ps });
+      ps.forEach(p => layout.pins.push({ x: px - RR, y: py - RR, w: RR * 2, h: RR * 2, pin: p, virt: true }));
     });
   });
   // recurring people lines
-  const byW = new Map(); layout.pins.forEach(lp => { const w = lp.pin.who; if (!w) return; if (!byW.has(w)) byW.set(w, []); byW.get(w).push(lp); });
+  const byW = new Map(); layout.pins.filter((lp, i, arr) => arr.findIndex(q => q.x === lp.x && q.y === lp.y) === i).forEach(lp => { const w = lp.pin.who; if (!w) return; if (!byW.has(w)) byW.set(w, []); byW.get(w).push(lp); });
   [...byW.entries()].forEach(([w, lps]) => {
     if (new Set(lps.map(q => q.pin.terr)).size < 2) return;
     x.save(); x.strokeStyle = `hsl(${hueOf(w)},75%,50%)`; x.lineWidth = 2.5; x.setLineDash([2, 5]); x.lineCap = 'round'; x.beginPath();
@@ -686,7 +706,9 @@ function renderPeople() {
 function mouthFrame(fr, m) { const n = frameCount(fr); if (!n) return -1; if (fr.k === 3 || n === 3) return m; return [0, Math.floor(n / 3), Math.floor(n * 2 / 3)][m]; }
 let zoom = null;
 function closeZoom(instant) {
-  if (!zoom) return; const zz = zoom; zoom = null; cancelAnimationFrame(zz.raf); if (zz.bs) { try { zz.bs.stop(); } catch (e) {} }
+  if (!zoom) return; const zz = zoom;
+  if (!instant && zz.back) { const b = zz.back; zz.back = null; closeZoom(true); b(); return; }
+  zoom = null; cancelAnimationFrame(zz.raf); if (zz.bs) { try { zz.bs.stop(); } catch (e) {} }
   sel = null; renderMap();
   if (instant) { zz.z.remove(); return; }
   zz.z.classList.remove('open'); Object.assign(zz.z.style, { left: zz.r.x + 'px', top: zz.r.y + 'px', width: zz.r.w + 'px', height: zz.r.h + 'px' });
@@ -703,12 +725,34 @@ function dialogueLines(p) {
   if (!L.length) L.push({ text: p.loading ? 'loading…' : p.gone ? '(couldn’t load this one)' : p.voice ? '…' : '(no words on this one)', a: 0, b: p.dur || 1.5, ws: [] });
   return L;
 }
-async function openAny(p, r) {
-  if (!p.lite) return openPin(p, r);
-  openPin({ ...p, words: [], dur: 0, loading: true }, r);   // zoom in straight away with the preview
+async function openAny(p, r, instant, back) {
+  if (!p.lite) { openPin(p, r, instant); if (zoom) zoom.back = back; return; }
+  openPin({ ...p, words: [], dur: 0, loading: true }, r, instant); if (zoom) zoom.back = back;   // zoom in straight away with the preview
   const full = await fetchFull(p);
   if (!zoom || zoom.p.id !== p.id) return;
-  const wrap = $id('tWrap'); openPin(full ? { ...full, pk: p.pk } : { ...p, words: [], dur: 0, gone: true }, { x: 0, y: 0, w: wrap.clientWidth, h: wrap.clientHeight }, true);
+  const wrap = $id('tWrap'); openPin(full ? { ...full, pk: p.pk } : { ...p, words: [], dur: 0, gone: true }, { x: 0, y: 0, w: wrap.clientWidth, h: wrap.clientHeight }, true); if (zoom) zoom.back = back;
+}
+// zoom into one person on a territory: their screenshots in time order, newest at the bottom; tap one for the face + dialogue
+function openPerson(g, r, instant) {
+  closeZoom(true);
+  const wrap = $id('tWrap'), t = terrOf(g.terr) || { name: 'somewhere' }, hue = hueOf(g.terr || '');
+  const z = document.createElement('div'); z.className = 'zm zp';
+  z.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:hsl(${hue},55%,94%);border-color:${t.verified ? `hsl(${hue},35%,60%)` : '#c9a46a'}`;
+  const pf = g.pfp ? `<span class="zpf" style="background-image:url('${escH(g.pfp)}')"></span>` : `<span class="zpf" style="background:hsl(${hueOf(g.who)},45%,55%)">${escH((g.name || '?').replace(/^@/, '')[0].toUpperCase())}</span>`;
+  z.innerHTML = `<div class="zin"><div class="zh">${pf}<b>${escH(g.name)}</b><span class="zmeta">· ${escH(t.name)} · ${g.ps.length} ${g.ps.length === 1 ? 'reply' : 'replies'}</span>${t.invite ? `<a class="zjoin" href="https://discord.gg/${escH(t.invite)}" target="_blank" rel="noopener">join ↗</a>` : ''}<button class="zx" aria-label="Back to the map">✕</button></div>
+    <div class="ztl">${g.ps.map((p, i) => `<button class="zti" data-i="${i}"><span class="ztd">${agoS(p.t)}${p.mine ? ' · you' : ''}</span><span class="ztsh">${p.shot ? `<img src="${escH(p.shot)}" alt="">` : '<i>no screenshot</i>'}</span><canvas class="ztf" width="32" height="32"></canvas></button>`).join('')}</div></div>`;
+  wrap.appendChild(z);
+  z.querySelectorAll('.ztf').forEach((c, i) => { const p = g.ps[i]; const cx = c.getContext('2d'); cx.imageSmoothingEnabled = false; if (p.frames && frameCount(p.frames)) { c.width = p.frames.w; c.height = p.frames.h; cx.imageSmoothingEnabled = false; cx.drawImage(frameCanvas(p.frames, 0), 0, 0); } else { cx.fillStyle = '#666'; cx.fillRect(0, 0, 32, 32); } });
+  zoom = { z, r, person: g, p: { id: '' } };
+  const full = { x: 0, y: 0, w: wrap.clientWidth, h: wrap.clientHeight };
+  if (instant) { Object.assign(z.style, { transition: 'none', left: '0px', top: '0px', width: full.w + 'px', height: full.h + 'px' }); z.classList.add('open'); requestAnimationFrame(() => { z.style.transition = ''; }); }
+  else requestAnimationFrame(() => requestAnimationFrame(() => { Object.assign(z.style, { left: '0px', top: '0px', width: full.w + 'px', height: full.h + 'px' }); z.classList.add('open'); }));
+  const tl = z.querySelector('.ztl'); setTimeout(() => { tl.scrollTop = tl.scrollHeight; }, 50);
+  z.onclick = e => {
+    if (e.target.closest('.zx')) { e.stopPropagation(); closeZoom(); return; }
+    const it = e.target.closest('.zti'); if (!it) return;
+    const p = g.ps[+it.dataset.i]; openAny(p, full, true, () => openPerson(g, r, true));
+  };
 }
 function openPin(p, r, instant) {
   closeZoom(true);
