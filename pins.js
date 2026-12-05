@@ -359,6 +359,10 @@ css.textContent = `
 .zpfw{position:relative}.zpf.big{width:54px;height:54px;border-radius:27px;font-size:20px;border:3px solid #fff;box-shadow:0 3px 8px rgba(0,30,60,.2)}
 .zcnt{position:absolute;right:-4px;top:-4px;min-width:20px;height:20px;border-radius:10px;background:#e8590c;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px;box-sizing:border-box}
 .zcyc{position:relative;display:block;width:100%;aspect-ratio:16/10;border-radius:7px;overflow:hidden;background:#313338;box-shadow:0 3px 8px rgba(0,0,0,.2)}.zcyc img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:left top;transition:opacity .6s}
+.zsay{position:absolute;left:8px;right:8px;bottom:8px;z-index:5}
+.zsay .zdlg{position:relative;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.zsay .zx{position:absolute;right:-6px;top:-14px;width:30px;height:30px;font-size:13px}
+#tMap{cursor:grab;border-radius:10px}
 .prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e1ecf5}
 .prow .pf{flex:none;width:36px;height:36px;border-radius:6px;background:#c9dcec center/cover;border:2px solid #d3e3f0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700}
 .prow .pn{flex:1;display:flex;flex-direction:column;gap:2px;font-size:14px;font-weight:700}.prow .pn small{font-size:11px;font-weight:400;color:#5a6b7b}
@@ -585,12 +589,12 @@ function mountSection() {
     <div class="lvrow"><span class="lvb"><small>LEVEL</small><span id="tLv">1</span></span><div style="flex:1"><div class="lvbar"><i id="tBar"></i></div><div class="lvtx" id="tXp"></div></div></div>
     <div id="tEmpty" class="tleg" hidden>Nobody's pinned a faceme yet. Add the post you're replying to (screenshot + link) before you record, then pin it after. Each server or X account becomes a territory here, for everyone to see.</div>
     <div id="tWrap" style="position:relative"><canvas id="tMap" aria-label="Map of the places you've faced, tap a pin to replay it"></canvas></div>
-    <div class="tleg" id="tLeg">tap a server to zoom in, then a person, then a post · <b style="color:#2a7fc9">blue ring</b> = you've faced there · dashed border = unverified</div>
+    <div class="tleg" id="tLeg">pinch or scroll to zoom, drag to move · tap a server, a person, a head or a post to fly to it · tap empty space to step back out · <b style="color:#2a7fc9">blue</b> = you</div>
     <div id="tPeople"></div>
     <details><summary style="font-size:13px;font-weight:700;color:#2a6aa6;cursor:pointer">Unlocks</summary><div class="ulist" id="tUl" style="margin-top:8px"></div></details>
   </div>`;
   main.after(sec);
-  $id('tMap').addEventListener('click', e => { if (!layout) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const lk = (layout.links || []).find(q => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); if (lk) { window.open(lk.url, '_blank', 'noopener'); return; } const tt = (layout.terrs || []).find(q => inPolyG(q.pts, x, y)); if (tt) openTerr(tt.id, tt.bb); });
+  bindGestures();
   addEventListener('resize', () => { clearTimeout(mountSection.rt); mountSection.rt = setTimeout(renderMap, 150); });
 }
 const inPolyG = (pts, px, py) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) c = !c; } return c; };
@@ -620,64 +624,191 @@ function renderMap() {
   $id('tCount').textContent = ALL.length ? ALL.length + ' facemes · ' + byT.size + ' place' + (byT.size > 1 ? 's' : '')  : '';
   $id('tEmpty').hidden = !!ALL.length; cvs.hidden = !ALL.length; $id('tLeg').hidden = !ALL.length;
   renderPeople();
-  if (!ALL.length) { layout = null; return; }
-  const W = cvs.clientWidth || 340, H = Math.max(320, Math.min(460, 280 + byT.size * 30 + ALL.length * 6)), dpr = Math.min(2, devicePixelRatio || 1);
-  cvs.width = W * dpr; cvs.height = H * dpr; cvs.style.height = H + 'px';
-  const x = cvs.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
-  x.fillStyle = '#dce9f4'; x.fillRect(0, 0, W, H);
-  // territories as polygons that fit together like a map (weighted Voronoi over seeds spread by a treemap)
-  const items = [...byT.entries()].map(([id, ps]) => ({ id, ps, v: ps.length + 1 })).sort((p, q) => q.v - p.v);
-  const rects = squarify(items, 0, 0, W, H);
-  const seeds = rects.map(r => { const h = hueOf(r.it.id); return { id: r.it.id, ps: r.it.ps, x: r.x + r.w / 2 + ((h % 23) - 11) * 0.012 * r.w, y: r.y + r.h / 2 + ((h % 19) - 9) * 0.012 * r.h, w: Math.sqrt(r.it.v) }; });
-  const clip = (poly, nx, ny, c) => { const out = []; for (let i = 0; i < poly.length; i++) { const P = poly[i], Q = poly[(i + 1) % poly.length], dp = P[0] * nx + P[1] * ny - c, dq = Q[0] * nx + Q[1] * ny - c; if (dp <= 0) out.push(P); if ((dp < 0) !== (dq < 0)) { const t = dp / (dp - dq); out.push([P[0] + (Q[0] - P[0]) * t, P[1] + (Q[1] - P[1]) * t]); } } return out; };
-  const polys = seeds.map((a, i) => {
-    const cw = Math.min(W, H) * 0.16; let poly = [[8 + cw, 6], [W * 0.55, 10], [W - 8 - cw * 0.6, 5], [W - 6, 8 + cw], [W - 10, H * 0.6], [W - 6 - cw, H - 6], [W * 0.4, H - 10], [8 + cw * 0.7, H - 6], [6, H - 8 - cw], [10, H * 0.42], [6, 8 + cw * 0.8]];
-    seeds.forEach((b, j) => { if (i === j) return; const t = a.w / (a.w + b.w), mx = a.x + (b.x - a.x) * t, my = a.y + (b.y - a.y) * t, nx = b.x - a.x, ny = b.y - a.y; poly = clip(poly, nx, ny, mx * nx + my * ny); });
-    // break each edge into a few kinked segments; the kink depends only on where the point is, so neighbours share the same wobbly border
-    const jit = (px, py) => { const h = hueOf(Math.round(px / 3) + ',' + Math.round(py / 3)); return [((h % 11) - 5) * 1.6, (((h / 11 | 0) % 11) - 5) * 1.6]; };
-    const wob = []; poly.forEach((P, k) => { const Q = poly[(k + 1) % poly.length]; wob.push(P); const L = Math.hypot(Q[0] - P[0], Q[1] - P[1]), n = Math.max(1, Math.min(4, Math.round(L / 45))); for (let m = 1; m < n; m++) { const bx = P[0] + (Q[0] - P[0]) * m / n, by = P[1] + (Q[1] - P[1]) * m / n, [jx, jy] = jit(bx, by); wob.push([bx + jx, by + jy]); } });
-    let cx = 0, cy = 0; wob.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= wob.length || 1; cy /= wob.length || 1;
-    // pull every point in a little so there's a gap between neighbours
-    return { cx, cy, pts: wob.map(([px, py]) => { const dx = px - cx, dy = py - cy, d = Math.hypot(dx, dy) || 1; return [px - dx / d * 4, py - dy / d * 4]; }) };
+  if (!ALL.length) { layout = null; WD.servers = []; return; }
+  sizeCanvas();
+  buildWorld(byT);
+  startLoop();
+}
+/* ---------- the zoomable space: servers → people → posts, with everyone's heads living in it ---------- */
+const WD = { servers: [], heads: [], shots: [], all: null }, cam = { x: 0, y: 0, s: 0.3 }, CV = { w: 340, h: 440, dpr: 1 };
+let camAnim = null, vel = null, raf = 0, visible = true, fitted = false, lastT = 0, hover = null;
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v, ease = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+function buildWorld(byT) {
+  const prevHeads = new Map(WD.heads.map(h => [h.key, h]));
+  WD.servers = []; WD.shots = []; WD.heads = [];
+  [...byT.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([tid, ps], i) => {
+    const a = i * 2.4, rr = i ? 860 * Math.sqrt(i) : 0, cx = Math.cos(a) * rr, cy = Math.sin(a) * rr * 0.8;
+    const G = peopleIn(ps), n = G.length, ring = 150 + Math.max(0, n - 6) * 14;
+    const srv = { id: tid, x: cx, y: cy, ps, people: [], ring, shotsWithImg: ps.filter(p => p.shot), R: ring + 230 };
+    G.forEach((g, k) => {
+      const side = k % 2, m = side ? Math.floor(n / 2) : Math.ceil(n / 2), fr = m === 1 ? 0.5 : Math.floor(k / 2) / (m - 1), ang = (side ? 130 + fr * 100 : -50 + fr * 100) * Math.PI / 180,   // people sit left and right, leaving above/below for the name
+         px = cx + Math.cos(ang) * ring, py = cy + Math.sin(ang) * ring, ux = Math.cos(ang), uy = Math.sin(ang);
+      const person = { ...g, x: px, y: py, ang, srv, shots: [] };
+      g.ps.slice().reverse().forEach((p, j) => {   // newest closest to the pfp
+        const lat = ((j % 3) - 1) * 56, rad = 72 + Math.floor(j / 3) * 44;
+        const sh = { p, x: px + ux * rad - uy * lat, y: py + uy * rad + ux * lat, w: 48, h: 30, person, srv };
+        person.shots.push(sh); WD.shots.push(sh);
+      });
+      srv.people.push(person);
+    });
+    // one head per replier per server, hopping between the screenshots they replied to
+    const byR = new Map(); WD.shots.filter(s => s.srv === srv).forEach(s => { const k = s.p.pk || 'me'; if (!byR.has(k)) byR.set(k, []); byR.get(k).push(s); });
+    byR.forEach((list, rk) => {
+      const key = tid + '|' + rk, old = prevHeads.get(key), at = old ? Math.min(old.at, list.length - 1) : Math.floor(Math.random() * list.length);
+      const face = list.map(s => s.p.frames).find(f => f && frameCount(f));
+      const h = { key, list, at, from: null, t0: 0, next: performance.now() + 1500 + Math.random() * 4000, mutter: 0, face, mine: rk === 'me', srv };
+      WD.heads.push(h);
+    });
+    WD.servers.push(srv);
   });
-  const inPoly = (pts, px, py) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) c = !c; } return c; };
-  layout = { pins: [], links: [], people: [], terrs: [] };
-  seeds.forEach((sd, i) => {
-    const pg = polys[i]; if (pg.pts.length < 3) return;
-    const t = terrOf(sd.id) || { name: 'somewhere', verified: false }, hue = hueOf(sd.id);
-    x.save(); x.beginPath(); pg.pts.forEach(([px, py], k) => k ? x.lineTo(px, py) : x.moveTo(px, py)); x.closePath();
-    x.fillStyle = `hsl(${hue},55%,94%)`; x.fill(); x.lineJoin = 'round'; x.lineWidth = 2; x.strokeStyle = t.verified ? `hsl(${hue},35%,60%)` : '#c9a46a'; if (!t.verified) x.setLineDash([6, 4]); x.stroke(); x.restore();
-    // label (icon + name) near the top of the region
-    // name goes just inside the region's top edge, straight above its middle
-    let top = pg.cy; for (let yy = 0; yy < H; yy += 2) if (inPoly(pg.pts, pg.cx, yy)) { top = yy; break; }
-    const ly = Math.min(pg.cy, top + 18);
-    x.font = 'bold 12px "Trebuchet MS", sans-serif'; const label = fit(x, (t.name || '') + (t.verified ? ' ✓' : ''), 150), lw = x.measureText(label).width, lx = pg.cx - (lw + 22) / 2;
-    // (the big icon below stands for the server; the top line is just its name)
-    x.fillStyle = '#2b3a48'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(label, lx + 20, ly);
-    if (t.invite) {   // tappable "join" pill next to the name
-      const jx = lx + 26 + lw, jw = 40, jh = 20; x.beginPath(); x.roundRect ? x.roundRect(jx, ly - jh / 2, jw, jh, 10) : x.rect(jx, ly - jh / 2, jw, jh); x.fillStyle = '#5865f2'; x.fill();
-      x.fillStyle = '#fff'; x.font = 'bold 11px "Trebuchet MS", sans-serif'; x.fillText('join', jx + 9, ly + 0.5); x.font = 'bold 12px "Trebuchet MS", sans-serif';
-      layout.links.push({ x: jx - 6, y: ly - jh / 2 - 6, w: jw + 12, h: jh + 12, url: 'https://discord.gg/' + t.invite });
+  if (!fitted || !WD.servers.length) fitAll(false);
+}
+const headSpot = s => ({ x: s.x + s.w / 2 - 2, y: s.y - s.h / 2 - 9 });
+function bounds() { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; WD.servers.forEach(s => { a = Math.min(a, s.x - s.R); b = Math.min(b, s.y - s.R); c = Math.max(c, s.x + s.R); d = Math.max(d, s.y + s.R); }); return { x: (a + c) / 2, y: (b + d) / 2, w: c - a, h: d - b }; }
+function fitAll(anim) { if (!WD.servers.length) return; const b = bounds(), s = Math.min(CV.w / b.w, CV.h / b.h) * 0.98; flyTo(b.x, b.y, s, anim ? 650 : 0); fitted = true; }
+function minS() { const b = bounds(); return Math.min(CV.w / b.w, CV.h / b.h) * 0.6; }
+function flyTo(x, y, s, ms) { s = Math.max(minS(), Math.min(14, s)); if (!ms) { cam.x = x; cam.y = y; cam.s = s; camAnim = null; return; } camAnim = { fx: cam.x, fy: cam.y, fs: cam.s, x, y, s, t0: performance.now(), ms }; vel = null; wake(); }
+const toScr = (wx, wy) => [(wx - cam.x) * cam.s + CV.w / 2, (wy - cam.y) * cam.s + CV.h / 2];
+const toWorld = (sx, sy) => [(sx - CV.w / 2) / cam.s + cam.x, (sy - CV.h / 2) / cam.s + cam.y];
+function zoomAt(sx, sy, f) { const [wx, wy] = toWorld(sx, sy); cam.s = Math.max(minS(), Math.min(14, cam.s * f)); cam.x = wx - (sx - CV.w / 2) / cam.s; cam.y = wy - (sy - CV.h / 2) / cam.s; }
+function wake() { if (!raf && visible) raf = requestAnimationFrame(loop); }
+function startLoop() { const c = $id('tMap'); if (!c) return; sizeCanvas(); wake(); }
+function sizeCanvas() { const c = $id('tMap'); CV.w = c.clientWidth || 340; CV.h = 440; CV.dpr = Math.min(2, devicePixelRatio || 1); c.width = CV.w * CV.dpr; c.height = CV.h * CV.dpr; c.style.height = CV.h + 'px'; }
+function loop(now) {
+  raf = 0; if (!visible || !WD.servers.length) return;
+  const dt = Math.min(0.05, (now - (lastT || now)) / 1000); lastT = now;
+  if (camAnim) { const k = clamp01((now - camAnim.t0) / camAnim.ms), e = ease(k); cam.x = camAnim.fx + (camAnim.x - camAnim.fx) * e; cam.y = camAnim.fy + (camAnim.y - camAnim.fy) * e; cam.s = Math.exp(Math.log(camAnim.fs) + (Math.log(camAnim.s) - Math.log(camAnim.fs)) * e); if (k >= 1) camAnim = null; }
+  if (vel) { cam.x -= vel.x * dt / cam.s; cam.y -= vel.y * dt / cam.s; vel.x *= Math.pow(0.04, dt); vel.y *= Math.pow(0.04, dt); if (Math.hypot(vel.x, vel.y) < 8) vel = null; }
+  // heads: every few seconds hop to another of their screenshots, or mutter
+  WD.heads.forEach(h => {
+    if (zoom && zoom.p && h.list.some(s => s.p.id === zoom.p.id)) return;
+    if (now > h.next) {
+      h.next = now + 2500 + Math.random() * 5000;
+      if (h.list.length > 1 && Math.random() < 0.6) { h.from = headSpot(h.list[h.at]); h.at = (h.at + 1 + Math.floor(Math.random() * (h.list.length - 1))) % h.list.length; h.t0 = now; }
+      else h.mutter = now + 900 + Math.random() * 900;
     }
-    x.textBaseline = 'alphabetic';
-    // furthest out: just the server's icon, big, with how many facemes and people
-    const groupsT = peopleIn(sd.ps), np = groupsT.length;
-    const ic2 = getImg(t.icon), cy2 = Math.max(ly + 46, Math.min(pg.cy + 6, ly + 70)), R2 = 26;
-    x.fillStyle = 'rgba(0,30,60,.15)'; x.beginPath(); x.ellipse(pg.cx, cy2 + R2 + 3, R2 * 0.8, 4, 0, 0, 7); x.fill();
-    x.save(); x.beginPath(); x.arc(pg.cx, cy2, R2, 0, 7); x.clip();
-    if (ic2) x.drawImage(ic2, pg.cx - R2, cy2 - R2, R2 * 2, R2 * 2); else { x.fillStyle = `hsl(${hue},45%,52%)`; x.fillRect(pg.cx - R2, cy2 - R2, R2 * 2, R2 * 2); x.fillStyle = '#fff'; x.font = 'bold 22px "Trebuchet MS", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t.site === 'x' ? 'X' : (t.name || '?').replace(/^@/, '')[0].toUpperCase(), pg.cx, cy2 + 1); }
-    x.restore(); x.lineWidth = 3; x.strokeStyle = sd.ps.some(q => q.mine) ? '#2a7fc9' : '#fff'; x.beginPath(); x.arc(pg.cx, cy2, R2, 0, 7); x.stroke();
-    x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.font = '11px "Trebuchet MS", sans-serif'; x.fillStyle = '#4a5b6b';
-    x.fillText(sd.ps.length + ' faceme' + (sd.ps.length > 1 ? 's' : '') + ' · ' + np + ' ' + (np > 1 ? 'people' : 'person'), pg.cx, cy2 + R2 + 18);
-    layout.terrs.push({ id: sd.id, pts: pg.pts, ps: sd.ps, bb: (() => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; pg.pts.forEach(([px, py]) => { a = Math.min(a, px); b = Math.min(b, py); c = Math.max(c, px); d = Math.max(d, py); }); return { x: a, y: b, w: c - a, h: d - b }; })() });
   });
-  // recurring people lines
-  const byW = new Map(); layout.pins.filter((lp, i, arr) => arr.findIndex(q => q.x === lp.x && q.y === lp.y) === i).forEach(lp => { const w = lp.pin.who; if (!w) return; if (!byW.has(w)) byW.set(w, []); byW.get(w).push(lp); });
-  [...byW.entries()].forEach(([w, lps]) => {
-    if (new Set(lps.map(q => q.pin.terr)).size < 2) return;
-    x.save(); x.strokeStyle = `hsl(${hueOf(w)},75%,50%)`; x.lineWidth = 2.5; x.setLineDash([2, 5]); x.lineCap = 'round'; x.beginPath();
-    lps.forEach((q, i) => { const px = q.x + q.w / 2, py = q.y + q.h / 2; i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); x.restore();
+  draw(now);
+  raf = requestAnimationFrame(loop);
+}
+function headPos(h, now) {
+  const to = headSpot(h.list[h.at]); if (!h.from) return { ...to, air: 0 };
+  const k = clamp01((now - h.t0) / 480); if (k >= 1) { h.from = null; return { ...to, air: 0 }; }
+  return { x: h.from.x + (to.x - h.from.x) * k, y: h.from.y + (to.y - h.from.y) * k, air: Math.sin(k * Math.PI) };
+}
+function draw(now) {
+  const c = $id('tMap'), x = c.getContext('2d'), S = cam.s; x.setTransform(CV.dpr, 0, 0, CV.dpr, 0, 0);
+  x.fillStyle = '#dfe9f2'; x.fillRect(0, 0, CV.w, CV.h);
+  // dot grid that scales with the zoom, so moving in feels like moving in
+  [80, 16].forEach((g, li) => { const sp = g * S; const al = li ? clamp01((sp - 14) / 20) * 0.5 : clamp01((sp - 6) / 14) * 0.5 * (1 - clamp01((sp - 160) / 200)); if (al < 0.02) return;
+    x.fillStyle = `rgba(90,120,150,${al})`; const [ox, oy] = toScr(0, 0), r = li ? 1 : 1.4;
+    for (let gx = ((ox % sp) + sp) % sp; gx < CV.w; gx += sp) for (let gy = ((oy % sp) + sp) % sp; gy < CV.h; gy += sp) x.fillRect(gx - r / 2, gy - r / 2, r, r); });
+  const cyc = Math.floor(now / 2200);
+  WD.servers.forEach(srv => {
+    const t = terrOf(srv.id) || { name: 'somewhere' }, hue = hueOf(srv.id), [sx, sy] = toScr(srv.x, srv.y);
+    if (sx < -srv.R * S - 60 || sx > CV.w + srv.R * S + 60 || sy < -srv.R * S - 60 || sy > CV.h + srv.R * S + 60) return;
+    const iconR = 60 * S, iconA = 1 - clamp01((iconR - 160) / 220) * 0.8;
+    // soft glow instead of a border
+    const gr = x.createRadialGradient(sx, sy, 0, sx, sy, (srv.ring + 160) * S); gr.addColorStop(0, `hsla(${hue},70%,92%,.95)`); gr.addColorStop(1, `hsla(${hue},70%,92%,0)`); x.fillStyle = gr; x.beginPath(); x.arc(sx, sy, (srv.ring + 160) * S, 0, 7); x.fill();
+    // threads from the server to its people
+    const pa = clamp01((22 * S - 4) / 8);
+    if (pa > 0.02) { x.strokeStyle = `hsla(${hue},30%,55%,${0.35 * pa})`; x.lineWidth = Math.max(1, 2 * S); srv.people.forEach(pp => { const [px, py] = toScr(pp.x, pp.y); x.beginPath(); x.moveTo(sx, sy); x.lineTo(px, py); x.stroke(); }); }
+    // the server icon with screenshots cycling behind it
+    x.globalAlpha = iconA;
+    if (srv.shotsWithImg.length) { const sh = srv.shotsWithImg[cyc % srv.shotsWithImg.length], im = getImg(sh.shot), cw = 150 * S, ch = 94 * S, ccx = sx + 46 * S, ccy = sy - 40 * S;
+      x.save(); x.translate(ccx, ccy); x.rotate(-0.08); x.fillStyle = '#313338'; x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = 10; x.fillRect(-cw / 2, -ch / 2, cw, ch); x.shadowBlur = 0; if (im) { x.beginPath(); x.rect(-cw / 2, -ch / 2, cw, ch); x.clip(); const k2 = Math.max(cw / im.width, ch / im.height); x.drawImage(im, -cw / 2, -ch / 2, im.width * k2, im.height * k2); } x.restore(); }
+    const ic = getImg(t.icon); x.save(); x.beginPath(); x.arc(sx, sy, iconR, 0, 7); x.clip();
+    if (ic) x.drawImage(ic, sx - iconR, sy - iconR, iconR * 2, iconR * 2); else { x.fillStyle = `hsl(${hue},45%,52%)`; x.fillRect(sx - iconR, sy - iconR, iconR * 2, iconR * 2); x.fillStyle = '#fff'; x.font = `bold ${Math.max(8, iconR * 0.9)}px "Trebuchet MS", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t.site === 'x' ? 'X' : (t.name || '?').replace(/^@/, '')[0].toUpperCase(), sx, sy + 1); }
+    x.restore(); x.lineWidth = Math.max(2, 4 * S); x.strokeStyle = srv.ps.some(q => q.mine) ? '#2a7fc9' : '#fff'; x.beginPath(); x.arc(sx, sy, iconR, 0, 7); x.stroke();
+    x.globalAlpha = 1;
+    // name + join
+    const la = clamp01((iconR - 6) / 8) * (1 - clamp01((22 * S - 5) / 5));   // the big label belongs to the zoomed-out view
+    const la2 = clamp01((22 * S - 10) / 5) * (1 - clamp01((iconR - 260) / 160));
+    if (la2 > 0.02) { x.globalAlpha = la2; x.font = `bold ${Math.min(16, Math.max(11, iconR * 0.22))}px "Trebuchet MS", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; const nm2 = (t.name || '') + (t.verified ? ' ✓' : ''); x.lineWidth = 4; x.lineJoin = 'round'; x.strokeStyle = 'rgba(255,255,255,.9)'; x.strokeText(nm2, sx, sy - iconR - 10); x.fillStyle = '#2b3a48'; x.fillText(nm2, sx, sy - iconR - 10); x.globalAlpha = 1; }
+    if (la > 0.02) { x.globalAlpha = la; x.font = 'bold 13px "Trebuchet MS", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; const nm = (t.name || '') + (t.verified ? ' ✓' : ''), ny = sy + iconR + 18;
+      x.lineWidth = 4; x.lineJoin = 'round'; x.strokeStyle = 'rgba(255,255,255,.9)'; x.strokeText(nm, sx, ny); x.fillStyle = '#2b3a48'; x.fillText(nm, sx, ny);
+      x.font = '11px "Trebuchet MS", sans-serif'; x.fillStyle = '#5a6b7b'; x.fillText(srv.ps.length + ' faceme' + (srv.ps.length > 1 ? 's' : '') + ' · ' + srv.people.length + ' ' + (srv.people.length > 1 ? 'people' : 'person'), sx, ny + 15);
+      if (t.invite) { const jw = 44, jh = 20, jx = sx - jw / 2, jy = ny + 22; x.fillStyle = '#5865f2'; x.beginPath(); x.roundRect ? x.roundRect(jx, jy, jw, jh, 10) : x.rect(jx, jy, jw, jh); x.fill(); x.fillStyle = '#fff'; x.font = 'bold 11px "Trebuchet MS", sans-serif'; x.fillText('join', sx, jy + 14); WD.join = { x: jx - 6, y: jy - 6, w: jw + 12, h: jh + 12, url: 'https://discord.gg/' + t.invite, a: la }; }
+      x.globalAlpha = 1; }
+    // people + their screenshots
+    srv.people.forEach(pp => {
+      const [px, py] = toScr(pp.x, pp.y), pr = 22 * S, a = clamp01((pr - 4) / 6); if (a < 0.02) return;
+      pp.shots.forEach(sh => { const [qx, qy] = toScr(sh.x, sh.y), w = sh.w * S, h = sh.h * S, sa = clamp01((w - 8) / 14) * a; if (sa < 0.02) return;
+        x.globalAlpha = sa * 0.5; x.strokeStyle = `hsl(${hue},25%,60%)`; x.lineWidth = Math.max(1, 1.5 * S); x.beginPath(); x.moveTo(px, py); x.lineTo(qx, qy); x.stroke();
+        x.globalAlpha = sa; x.fillStyle = '#313338'; x.fillRect(qx - w / 2, qy - h / 2, w, h);
+        const im = w > 18 ? getImg(sh.p.shot) : null; if (im) { x.save(); x.beginPath(); x.rect(qx - w / 2, qy - h / 2, w, h); x.clip(); const k2 = Math.max(w / im.width, h / im.height); x.drawImage(im, qx - w / 2, qy - h / 2, im.width * k2, im.height * k2); x.restore(); }
+        x.strokeStyle = zoom && zoom.p && zoom.p.id === sh.p.id ? '#f5a623' : sh.p.mine ? '#2a7fc9' : '#fff'; x.lineWidth = Math.max(1, 2 * S); x.strokeRect(qx - w / 2, qy - h / 2, w, h); x.globalAlpha = 1; });
+      x.globalAlpha = a; const im = getImg(pp.pfp); x.save(); x.beginPath(); x.arc(px, py, pr, 0, 7); x.clip();
+      if (im) x.drawImage(im, px - pr, py - pr, pr * 2, pr * 2); else { x.fillStyle = pp.who === 'anon' ? '#b9c6d3' : `hsl(${hueOf(pp.who)},45%,55%)`; x.fillRect(px - pr, py - pr, pr * 2, pr * 2); x.fillStyle = '#fff'; x.font = `bold ${Math.max(6, pr * 0.9)}px "Trebuchet MS", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(pp.who === 'anon' ? '?' : (pp.name || '?').replace(/^@/, '')[0].toUpperCase(), px, py + 1); }
+      x.restore(); x.lineWidth = Math.max(1.5, 3 * S); x.strokeStyle = '#fff'; x.beginPath(); x.arc(px, py, pr, 0, 7); x.stroke();
+      const na = clamp01((pr - 10) / 8) * a; if (na > 0.02) { x.globalAlpha = na; x.font = '12px "Trebuchet MS", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.lineWidth = 3; x.strokeStyle = 'rgba(255,255,255,.9)'; x.strokeText(pp.name, px, py - pr - 6); x.fillStyle = '#2b3a48'; x.fillText(pp.name, px, py - pr - 6); }
+      x.globalAlpha = 1;
+    });
   });
+  // the heads: always visible, whatever the zoom
+  WD.heads.forEach(h => {
+    const hp = headPos(h, now), [hx, hy0] = toScr(hp.x, hp.y), hs = Math.max(15, Math.min(70, 22 * S)), hy = hy0 - hp.air * Math.max(16, hs * 1.1) + Math.sin(now / 420 + h.key.length) * Math.min(2, hs * 0.04);
+    if (hx < -40 || hx > CV.w + 40 || hy < -40 || hy > CV.h + 40) return;
+    const speaking = zoom && zoom.p && h.list[h.at].p.id === zoom.p.id, mut = now < h.mutter;
+    const m = speaking ? Math.max(0, zoom.lastM) : mut ? (Math.floor(now / 120) % 2 ? 2 : 1) : 0;
+    x.fillStyle = 'rgba(0,30,60,.2)'; x.beginPath(); x.ellipse(hx, hy0 + hs * 0.55, hs * 0.35 * (1 - hp.air * 0.4), hs * 0.1, 0, 0, 7); x.fill();
+    if (h.face) { x.imageSmoothingEnabled = false; x.drawImage(frameCanvas(h.face, mouthFrame(h.face, m)), hx - hs / 2, hy - hs / 2, hs, hs); x.imageSmoothingEnabled = true; } else { x.fillStyle = '#666'; x.fillRect(hx - hs / 2, hy - hs / 2, hs, hs); }
+    x.lineWidth = 2; x.strokeStyle = speaking ? '#f5a623' : h.mine ? '#2a7fc9' : '#fff'; x.strokeRect(hx - hs / 2, hy - hs / 2, hs, hs);
+    h.scr = { x: hx - hs / 2 - 4, y: hy - hs / 2 - 4, w: hs + 8, h: hs + 8 };
+  });
+}
+// tap: head or screenshot plays it, a pfp flies to that person, the icon flies to the server, empty space steps back out
+function tapAt(px, py) {
+  const inR = r => r && px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+  if (WD.join && WD.join.a > 0.3 && inR(WD.join)) { window.open(WD.join.url, '_blank', 'noopener'); return; }
+  const h = [...WD.heads].reverse().find(q => inR(q.scr)); if (h) { playShot(h.list[h.at], h); return; }
+  const S = cam.s;
+  const sh = WD.shots.find(s => { const [qx, qy] = toScr(s.x, s.y); return s.w * S > 12 && Math.abs(px - qx) <= s.w * S / 2 + 4 && Math.abs(py - qy) <= s.h * S / 2 + 4; });
+  if (sh) { playShot(sh); return; }
+  for (const srv of WD.servers) {
+    const pp = srv.people.find(q => { const [qx, qy] = toScr(q.x, q.y); return 22 * S > 5 && Math.hypot(px - qx, py - qy) <= Math.max(12, 22 * S); });
+    if (pp) { let a = pp.x, b = pp.y, c = pp.x, d = pp.y; pp.shots.forEach(s => { a = Math.min(a, s.x - 30); b = Math.min(b, s.y - 30); c = Math.max(c, s.x + 30); d = Math.max(d, s.y + 30); }); flyTo((a + c) / 2, (b + d) / 2 - 10, Math.min(CV.w / (c - a + 60), CV.h / (d - b + 120)), 650); return; }
+    const [sx, sy] = toScr(srv.x, srv.y); if (Math.hypot(px - sx, py - sy) <= Math.max(14, 60 * S)) { flyTo(srv.x, srv.y, Math.min(CV.w, CV.h) / (srv.ring * 2 + 260), 650); return; }
+  }
+  // empty space: step back out
+  if (zoom) { closeZoom(true); return; }
+  const near = WD.servers.slice().sort((p, q) => Math.hypot(p.x - cam.x, p.y - cam.y) - Math.hypot(q.x - cam.x, q.y - cam.y))[0], srvS = Math.min(CV.w, CV.h) / (near.ring * 2 + 260);
+  if (cam.s > srvS * 1.3) flyTo(near.x, near.y, srvS, 600); else fitAll(true);
+}
+async function playShot(sh, head) {
+  closeZoom(true);
+  const hd = head || WD.heads.find(q => q.list.includes(sh)); if (hd) { const i = hd.list.indexOf(sh); if (i !== hd.at) { hd.from = headSpot(hd.list[hd.at]); hd.at = i; hd.t0 = performance.now(); } }
+  flyTo(sh.x, sh.y + 20, Math.min(CV.w * 0.55 / sh.w, 9), 650);
+  let p = sh.p; if (p.lite) p = (await fetchFull(p)) || { ...p, words: [], dur: 0, gone: true };
+  sayPin(p, sh.p.id);
+}
+// the dialogue box along the bottom of the space; the head in the space does the talking
+function sayPin(p, id) {
+  closeZoom(true);
+  const wrap = $id('tWrap'), el = document.createElement('div'); el.className = 'zsay';
+  el.innerHTML = `<div class="zdlg"><canvas width="${p.frames ? p.frames.w : 32}" height="${p.frames ? p.frames.h : 32}" aria-hidden="true"></canvas><div class="ztx"><span class="zt"></span><span class="zc"></span></div><button class="zx" aria-label="Stop">✕</button></div><span class="zhint" hidden></span>`;
+  wrap.appendChild(el);
+  zoom = { z: el, r: { x: 0, y: 0, w: 0, h: 0 }, p: { ...p, id }, i: -1, lines: dialogueLines(p), done: true, lastM: -1, cv: el.querySelector('canvas'), tx: el.querySelector('.zt'), car: el.querySelector('.zc') };
+  zoom.cx = zoom.cv.getContext('2d'); zoom.cx.imageSmoothingEnabled = false; faceDraw(0);
+  if (p.voice && p.vmime === 'adpcm') { try { HX.ensureAudio(); const ac = HX.A.ac, f = adpcmDec(b64d(p.voice.a), p.voice.n); zoom.buf = ac.createBuffer(1, f.length, p.voice.sr); zoom.buf.copyToChannel(f, 0); } catch (e) {} }
+  el.onclick = e => { e.stopPropagation(); if (e.target.closest('.zx')) { closeZoom(true); return; } advance(); };
+  setTimeout(() => { if (zoom && zoom.z === el) advance(); }, 520);
+}
+function bindGestures() {
+  const c = $id('tMap'), pts = new Map(); let moved = false, pinch = null, last = null, downAt = 0;
+  c.style.touchAction = 'none';
+  c.addEventListener('pointerdown', e => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.offsetX, y: e.offsetY }); moved = false; downAt = performance.now(); camAnim = null; vel = null; last = { x: e.offsetX, y: e.offsetY, t: performance.now() }; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; } wake(); });
+  c.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return; const p = pts.get(e.pointerId), dx = e.offsetX - p.x, dy = e.offsetY - p.y; p.x = e.offsetX; p.y = e.offsetY;
+    if (pts.size === 1) { if (Math.abs(dx) + Math.abs(dy) > 0.5) { if (Math.hypot(e.offsetX - last.x, e.offsetY - last.y) > 6 || moved) moved = true; } if (moved) { cam.x -= dx / cam.s; cam.y -= dy / cam.s; const now = performance.now(), dt = Math.max(1, now - last.t); vel = { x: dx / dt * 1000, y: dy / dt * 1000 }; last = { x: e.offsetX, y: e.offsetY, t: now }; vel.hold = true; } }
+    else if (pts.size === 2 && pinch) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; zoomAt(mx, my, d / pinch.d); cam.x -= (mx - pinch.mx) / cam.s; cam.y -= (my - pinch.my) / cam.s; pinch = { d, mx, my }; moved = true; vel = null; }
+    wake();
+  });
+  const up = e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) { if (!moved && performance.now() - downAt < 500) { vel = null; tapAt(e.offsetX, e.offsetY); } else if (vel) { if (performance.now() - last.t > 80) vel = null; else delete vel.hold; } } wake(); };
+  c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+  c.addEventListener('wheel', e => { e.preventDefault(); camAnim = null; zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.0016)); wake(); }, { passive: false });
+  if (window.IntersectionObserver) new IntersectionObserver(es => { visible = es[0].isIntersecting; if (visible) wake(); }).observe(c);
+  addEventListener('resize', () => { sizeCanvas(); wake(); });
 }
 function fit(x, s, w) { if (x.measureText(s).width <= w) return s; while (s.length > 1 && x.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; }
 function renderPeople() {
@@ -843,5 +974,5 @@ function playLine(i) {
 /* ---------- boot ---------- */
 function boot() { mountSection(); pinsReady.then(() => { renderMap(); setTimeout(() => pullMine().catch(() => {}).then(() => pullGlobal()).catch(() => {}), 1500); }); }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
-FMP._debug = { GP, GT, render: () => renderMap(), get layout() { return layout; }, get pins() { return PINS; }, get terrs() { return TERRS; }, get people() { return PEOPLE; }, setXP(v) { XP = v; ls.set('faceme.xp', XP); renderMap(); }, packFrames, parseLink };
+FMP._debug = { get heads() { return WD.heads.map(h => h.scr); }, tap: (x, y) => tapAt(x, y), GP, GT, render: () => renderMap(), get layout() { return layout; }, get pins() { return PINS; }, get terrs() { return TERRS; }, get people() { return PEOPLE; }, setXP(v) { XP = v; ls.set('faceme.xp', XP); renderMap(); }, packFrames, parseLink };
 })();
