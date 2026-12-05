@@ -227,9 +227,9 @@ async function pullGlobal() {
   // pins saved before previews existed: read the full ones that have no preview yet
   const fulls = new Map();
   await Promise.all(RELAYS.map(u => relayTalk(u, ['REQ', 'full', { kinds: [30078], '#t': ['faceme-pin'], limit: 60 }], m => {
-    if (m[0] === 'EVENT' && m[2]) { const e = m[2], d = ((e.tags.find(t => t[0] === 'd') || [])[1] || '').replace('fmpin:', ''); if (d && !GP.has(d) && e.pubkey !== MYPK && !fulls.has(d)) fulls.set(d, e); }
+    if (m[0] === 'EVENT' && m[2]) { const e = m[2], d = ((e.tags.find(t => t[0] === 'd') || [])[1] || '').replace('fmpin:', ''); if (d && (!GP.has(d) || (!GP.get(d).who && !GP.get(d).wpfp)) && e.pubkey !== MYPK && !fulls.has(d)) fulls.set(d, e); }
     if (m[0] === 'EOSE' || m[0] === 'CLOSED') return true; }, 9000)));
-  for (const [id, e] of fulls) { try { if (GP.has(id)) continue; const full = await ungz(e.content); if (!full || !full.id) continue; full.pk = e.pubkey; FULL.set(full.id, full); GP.set(full.id, { id: full.id, t: full.t | 0, terr: String(full.terr || ''), who: String(full.who || ''), wname: String(full.wname || '').slice(0, 32), wpfp: full.pfp || '', shot: full.shot || '', frames: full.frames || null, pk: e.pubkey, lite: true }); } catch (x) {} }
+  for (const [id, e] of fulls) { try { if (GP.has(id) && (GP.get(id).who || GP.get(id).wpfp)) continue; const full = await ungz(e.content); if (!full || !full.id) continue; full.pk = e.pubkey; FULL.set(full.id, full); GP.set(full.id, { id: full.id, t: full.t | 0, terr: String(full.terr || ''), who: String(full.who || ''), wname: String(full.wname || '').slice(0, 32), wpfp: full.pfp || '', shot: full.shot || '', frames: full.frames || null, pk: e.pubkey, lite: true }); } catch (x) {} }
   if (fulls.size) renderMap();
   // backfill previews for my own pins made before this existed
   PINS.filter(p => p.lite !== 2).forEach(p => pubLite(p));
