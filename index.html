@@ -2393,6 +2393,14 @@ $('againBtn').addEventListener('click', () => {
 });
 $('flipBtn').addEventListener('click', flip);
 $('msgRetry').addEventListener('click', startCamera);
+// camera watchdog: if the picture stops moving (another tab or app grabbed the camera, or the phone paused it), restart it, then say so
+let camLastT = -1, camStall = 0, camTries = 0;
+setInterval(() => {
+  if (document.visibilityState !== 'visible' || S.recorder || $('studio').hidden || S.flipping || !$('screenMsg').hidden) { camStall = 0; return; }
+  const t = camV.currentTime, dead = !S.videoTrack || S.videoTrack.readyState !== 'live' || S.videoTrack.muted || camV.videoWidth === 0 || t === camLastT;
+  camLastT = t; camStall = dead ? camStall + 1 : 0; if (!dead) camTries = 0;
+  if (camStall >= 3) { camStall = 0; if (camTries++ < 2) startCamera(); else showMsg('Camera stuck. Close other tabs or apps using it'); }
+}, 1000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (S.recorder) wake(true);
@@ -2664,7 +2672,7 @@ addEventListener('pageshow', e => { if (e.persisted) document.getElementById('do
     if (vis) listen(); else leaveT = setTimeout(() => { if (room) { room.leave(); room = null; heard.clear(); } }, 30000); }, { rootMargin: '400px' }).observe(document.getElementById('doorway'));
   setInterval(show, 2000); })();
 </script>
-<script src="pins.js?b=119"></script>
-<script>const FM_BUILD = 119; document.getElementById('fmVer').textContent = 'build ' + FM_BUILD + (window.FMP ? '' : ' · map failed to load');</script>
+<script src="pins.js?b=120"></script>
+<script>const FM_BUILD = 120; document.getElementById('fmVer').textContent = 'build ' + FM_BUILD + (window.FMP ? '' : ' · map failed to load');</script>
 </body>
 </html>
