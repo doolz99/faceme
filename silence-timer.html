@@ -87,10 +87,18 @@ function playAlarm() {
 }
 
 async function startCam() {
-  const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } },
+    audio: true
+  });
   vid.srcObject = stream;
 
-  mediaRecorder = new MediaRecorder(stream);
+  const options = {
+    mimeType: "video/webm;codecs=vp8,opus",
+    videoBitsPerSecond: 400000,
+    audioBitsPerSecond: 32000
+  };
+  mediaRecorder = new MediaRecorder(stream, options);
   mediaRecorder.ondataavailable = e => chunks.push(e.data);
   mediaRecorder.onstop = () => {
     const blob = new Blob(chunks, { type: "video/webm" });
